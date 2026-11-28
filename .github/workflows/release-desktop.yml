@@ -21,14 +21,28 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Tauri CLI v2 & Generate App Icons
+        shell: bash
+        run: |
+          npm install -g @tauri-apps/cli@2
+          python3 -c "import zlib,struct; w=h=512; raw=b''.join(b'\x00'+b'\x1d\x1d\x1f\xff'*w for _ in range(h)); chk=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('desktop/app-icon.png','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
+          cd desktop && tauri icon app-icon.png
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: desktop
+          tauriScript: tauri
           tagName: v__VERSION__
           releaseName: 'Threadlock v__VERSION__'
           releaseBody: 'Automated macOS (.dmg) and Windows (.exe) desktop installers.'
