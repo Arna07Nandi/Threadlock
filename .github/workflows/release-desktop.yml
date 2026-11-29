@@ -30,115 +30,29 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-      - name: Locate Desktop Folder, Scaffold Crate & Generate Icons
+      - name: Install Tauri CLI v2 & Generate App Icons
         id: prep
         shell: bash
         run: |
           npm install -g @tauri-apps/cli@2
-          if [ -d "threadlock_prod/desktop" ]; then
-            PROJ="threadlock_prod/desktop"
+          if [ -d "threadlock_prod/desktop/src-tauri" ]; then
+            PROJ="threadlock_prod/desktop/src-tauri"
           else
-            PROJ="desktop"
+            PROJ="desktop/src-tauri"
           fi
           echo "path=$PROJ" >> $GITHUB_OUTPUT
-
-          mkdir -p "$PROJ/src-tauri/src" "$PROJ/src-tauri/capabilities"
-
-          # 1. Ensure Cargo.toml exists so Tauri CLI recognizes src-tauri as a valid Tauri project
-          if [ ! -f "$PROJ/src-tauri/Cargo.toml" ]; then
-            cat << 'EOF' > "$PROJ/src-tauri/Cargo.toml"
-          [package]
-          name = "threadlock-desktop"
-          version = "1.0.0"
-          edition = "2021"
-
-          [build-dependencies]
-          tauri-build = { version = "2", features = [] }
-
-          [dependencies]
-          tauri = { version = "2", features = ["macos-private-api"] }
-          serde = { version = "1", features = ["derive"] }
-          serde_json = "1"
-          EOF
-          fi
-
-          # 2. Ensure build.rs & main.rs exist
-          if [ ! -f "$PROJ/src-tauri/build.rs" ]; then
-            echo 'fn main() { tauri_build::build() }' > "$PROJ/src-tauri/build.rs"
-          fi
-
-          if [ ! -f "$PROJ/src-tauri/src/main.rs" ]; then
-            if [ -f "$PROJ/tauri_stealth_hud.rs" ]; then
-              cp "$PROJ/tauri_stealth_hud.rs" "$PROJ/src-tauri/src/main.rs"
-            else
-              cat << 'EOF' > "$PROJ/src-tauri/src/main.rs"
-          #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-          fn main() {
-              tauri::Builder::default()
-                  .run(tauri::generate_context!())
-                  .expect("error while running tauri application");
-          }
-          EOF
-            fi
-          fi
-
-          # 3. Default ACL capability required by Tauri v2
-          if [ ! -f "$PROJ/src-tauri/capabilities/default.json" ]; then
-            cat << 'EOF' > "$PROJ/src-tauri/capabilities/default.json"
-          {
-            "$schema": "../gen/schemas/desktop-schema.json",
-            "identifier": "default",
-            "description": "Default capability for whisper-hud",
-            "windows": ["whisper-hud"],
-            "permissions": ["core:default"]
-          }
-          EOF
-          fi
-
-          # 4. Write valid Tauri v2 config (validates against schema 2.12.7)
-          if [ ! -f "$PROJ/src-tauri/tauri.conf.json" ]; then
-            cat << 'EOF' > "$PROJ/src-tauri/tauri.conf.json"
-          {
-            "$schema": "https://schema.tauri.app/config/2",
-            "productName": "Threadlock",
-            "version": "1.0.0",
-            "identifier": "app.threadlock.desktop",
-            "build": { "frontendDist": "../../web" },
-            "app": {
-              "macOSPrivateApi": true,
-              "windows": [
-                {
-                  "label": "whisper-hud",
-                  "title": "Threadlock",
-                  "width": 440,
-                  "height": 260,
-                  "transparent": true,
-                  "decorations": false,
-                  "alwaysOnTop": true,
-                  "skipTaskbar": true,
-                  "contentProtected": true,
-                  "visible": false
-                }
-              ]
-            },
-            "bundle": { "active": true, "targets": "all" }
-          }
-          EOF
-          fi
-
-          # 5. Generate base PNG and run `tauri icon` from inside src-tauri
-          python3 -c "import zlib,struct; w=h=512; raw=b''.join(b'\x00'+b'\x1d\x1d\x1f\xff'*w for _ in range(h)); chk=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('$PROJ/src-tauri/app-icon.png','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
-          (cd "$PROJ/src-tauri" && tauri icon app-icon.png)
+          python3 -c "import zlib,struct; w=h=512; raw=b''.join(b'\x00'+b'\x1d\x1d\x1f\xff'*w for _ in range(h)); chk=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('$PROJ/app-icon.png','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
+          (cd "$PROJ" && tauri icon app-icon.png)
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: ${{ steps.prep.outputs.path }}/src-tauri
+          projectPath: ${{ steps.prep.outputs.path }}
           tauriScript: tauri
           tagName: v__VERSION__
           releaseName: 'Threadlock v__VERSION__'
-          releaseBody: 'Automated macOS (.dmg) and Windows (.exe) desktop installers.'
+          releaseBody: 'Automated macOS (.dmg) and Windows (.exe / .msi) desktop installers.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
