@@ -30,25 +30,141 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-      - name: Install Tauri CLI v2 & Generate App Icons
-        id: prep
+      - name: Scaffold Clean Tauri v2 Project & Generate Icons
         shell: bash
         run: |
           npm install -g @tauri-apps/cli@2
-          if [ -d "threadlock_prod/desktop/src-tauri" ]; then
-            PROJ="threadlock_prod/desktop/src-tauri"
-          else
-            PROJ="desktop/src-tauri"
-          fi
-          echo "path=$PROJ" >> $GITHUB_OUTPUT
-          python3 -c "import zlib,struct; w=h=512; raw=b''.join(b'\x00'+b'\x1d\x1d\x1f\xff'*w for _ in range(h)); chk=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('$PROJ/app-icon.png','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
-          (cd "$PROJ" && tauri icon app-icon.png)
+          mkdir -p desktop/src-tauri/src desktop/src-tauri/capabilities
+
+          cat << 'EOF' > desktop/src-tauri/Cargo.toml
+          [package]
+          name = "threadlock"
+          version = "1.0.0"
+          description = "Threadlock — The quiet app that always has your back"
+          edition = "2021"
+
+          [build-dependencies]
+          tauri-build = { version = "2", features = [] }
+
+          [dependencies]
+          tauri = { version = "2", features = ["macos-private-api"] }
+          tauri-plugin-global-shortcut = "2"
+          serde = { version = "1", features = ["derive"] }
+          serde_json = "1"
+          EOF
+
+          cat << 'EOF' > desktop/src-tauri/build.rs
+          fn main() {
+              tauri_build::build()
+          }
+          EOF
+
+          cat << 'EOF' > desktop/src-tauri/src/stealth.rs
+          pub fn enable_screen_share_stealth(window: &tauri::WebviewWindow) {
+              let _ = window.set_content_protected(true);
+          }
+
+          pub const MANUAL_SUMMON_HOTKEY: &str = "CommandOrControl+Shift+Space";
+          EOF
+
+          cat << 'EOF' > desktop/src-tauri/src/main.rs
+          #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+          mod stealth;
+
+          use tauri::Manager;
+          use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+          fn main() {
+              tauri::Builder::default()
+                  .plugin(
+                      tauri_plugin_global_shortcut::Builder::new()
+                          .with_handler(|app, _shortcut, event| {
+                              if event.state() == ShortcutState::Pressed {
+                                  if let Some(window) = app.get_webview_window("whisper-hud") {
+                                      let visible = window.is_visible().unwrap_or(false);
+                                      if visible {
+                                          let _ = window.hide();
+                                      } else {
+                                          stealth::enable_screen_share_stealth(&window);
+                                          let _ = window.show();
+                                          let _ = window.set_focus();
+                                      }
+                                  }
+                              }
+                          })
+                          .build(),
+                  )
+                  .setup(|app| {
+                      if let Some(window) = app.get_webview_window("whisper-hud") {
+                          stealth::enable_screen_share_stealth(&window);
+                      }
+                      app.global_shortcut().register(stealth::MANUAL_SUMMON_HOTKEY)?;
+                      Ok(())
+                  })
+                  .run(tauri::generate_context!())
+                  .expect("error while running Threadlock desktop app");
+          }
+          EOF
+
+          cat << 'EOF' > desktop/src-tauri/capabilities/default.json
+          {
+            "$schema": "../gen/schemas/desktop-schema.json",
+            "identifier": "default",
+            "description": "Default capability for whisper-hud",
+            "windows": ["whisper-hud"],
+            "permissions": ["core:default"]
+          }
+          EOF
+
+          cat << 'EOF' > desktop/src-tauri/tauri.conf.json
+          {
+            "$schema": "https://schema.tauri.app/config/2",
+            "productName": "Threadlock",
+            "version": "1.0.0",
+            "identifier": "app.threadlock.desktop",
+            "build": {
+              "frontendDist": "../../web"
+            },
+            "app": {
+              "macOSPrivateApi": true,
+              "windows": [
+                {
+                  "label": "whisper-hud",
+                  "title": "Threadlock",
+                  "width": 440,
+                  "height": 260,
+                  "transparent": true,
+                  "decorations": false,
+                  "alwaysOnTop": true,
+                  "skipTaskbar": true,
+                  "contentProtected": true,
+                  "visible": false
+                }
+              ]
+            },
+            "bundle": {
+              "active": true,
+              "targets": "all",
+              "icon": [
+                "icons/32x32.png",
+                "icons/128x128.png",
+                "icons/128x128@2x.png",
+                "icons/icon.icns",
+                "icons/icon.ico"
+              ]
+            }
+          }
+          EOF
+
+          python3 -c "import zlib,struct; w=h=512; raw=b''.join(b'\x00'+b'\x1d\x1d\x1f\xff'*w for _ in range(h)); chk=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff); open('desktop/src-tauri/app-icon.png','wb').write(b'\x89PNG\r\n\x1a\n'+chk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chk(b'IDAT',zlib.compress(raw))+chk(b'IEND',b''))"
+          (cd desktop/src-tauri && tauri icon app-icon.png)
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          projectPath: ${{ steps.prep.outputs.path }}
+          projectPath: desktop/src-tauri
           tauriScript: tauri
           tagName: v__VERSION__
           releaseName: 'Threadlock v__VERSION__'
