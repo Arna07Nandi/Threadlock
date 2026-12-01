@@ -30,16 +30,269 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
-      - name: Scaffold Clean Tauri v2 Project & Generate Icons
+      - name: Scaffold Hardened Desktop App UI, Tray & Stealth Core
         shell: bash
         run: |
           npm install -g @tauri-apps/cli@2
-          mkdir -p desktop/src-tauri/src desktop/src-tauri/capabilities
+          mkdir -p desktop/app-ui desktop/src-tauri/src desktop/src-tauri/capabilities
+
+          cat << 'EOF' > desktop/app-ui/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="UTF-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            <title>Threadlock</title>
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              body {
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+                background: #FAF9F6; color: #1D1D1F; height: 100vh;
+                display: flex; flex-direction: column; overflow: hidden;
+              }
+              header {
+                padding: 13px 16px; background: rgba(255,255,255,0.92);
+                border-bottom: 1px solid rgba(29,29,31,0.08);
+                display: flex; align-items: center; justify-content: space-between;
+              }
+              .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; }
+              .logo {
+                width: 26px; height: 26px; border-radius: 7px; background: #1D1D1F; color: #fff;
+                display: flex; align-items: center; justify-content: center; font-size: 13px;
+              }
+              .pill-stealth {
+                font-size: 11px; font-weight: 500; color: #15803D; background: #ECFDF5;
+                border: 1px solid #BBF7D0; padding: 4px 10px; border-radius: 999px;
+              }
+              nav {
+                display: flex; gap: 4px; padding: 8px 12px; background: #F2F1EC;
+                border-bottom: 1px solid rgba(29,29,31,0.06);
+              }
+              nav button {
+                flex: 1; border: none; background: transparent; padding: 7px 6px;
+                border-radius: 999px; font-size: 12px; font-weight: 500; color: #6E6E73; cursor: pointer;
+              }
+              nav button.active { background: #FFFFFF; color: #1D1D1F; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+              main { flex: 1; overflow-y: auto; padding: 14px; }
+              .panel { display: none; flex-direction: column; gap: 12px; }
+              .panel.active { display: flex; }
+              .card {
+                background: #FFFFFF; border: 1px solid rgba(29,29,31,0.08);
+                border-radius: 16px; padding: 14px; box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+              }
+              label { display: block; font-size: 11px; font-weight: 600; color: #6E6E73; margin-bottom: 6px; }
+              textarea, input, select {
+                width: 100%; border: 1px solid rgba(29,29,31,0.14); border-radius: 12px;
+                padding: 10px 12px; font-size: 13px; background: #FAF9F6; color: #1D1D1F; font-family: inherit;
+              }
+              textarea:focus, input:focus { outline: none; border-color: #1D1D1F; background: #fff; }
+              .btn {
+                border: none; border-radius: 999px; padding: 9px 16px; font-size: 12px;
+                font-weight: 600; cursor: pointer; background: #1D1D1F; color: #fff;
+              }
+              .btn:hover { background: #333; }
+              .btn-soft { background: #F2F1EC; color: #1D1D1F; }
+              .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
+              .out {
+                background: #FAF9F6; border: 1px solid rgba(29,29,31,0.08);
+                border-radius: 12px; padding: 12px; font-size: 12.5px; line-height: 1.5; color: #1D1D1F;
+              }
+              .tag {
+                display: inline-block; font-size: 10.5px; font-weight: 600; padding: 2px 8px;
+                border-radius: 999px; margin-bottom: 6px;
+              }
+              .tag-red { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+              .tag-green { background: #ECFDF5; color: #15803D; border: 1px solid #BBF7D0; }
+              .tag-amber { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; }
+              footer {
+                padding: 8px 14px; font-size: 11px; color: #86868B; text-align: center;
+                border-top: 1px solid rgba(29,29,31,0.06); background: #fff;
+              }
+            </style>
+          </head>
+          <body>
+            <header>
+              <div class="brand"><div class="logo">T</div><span>Threadlock</span></div>
+              <span class="pill-stealth">Hidden on Screen Share</span>
+            </header>
+
+            <nav>
+              <button class="active" data-tab="whisper">Live Whisper</button>
+              <button data-tab="shield">Contract &amp; Math</button>
+              <button data-tab="brief">Morning Brief</button>
+              <button data-tab="connect">Connect</button>
+            </nav>
+
+            <main>
+              <section id="tab-whisper" class="panel active">
+                <div class="card">
+                  <label for="call-input">What did the buyer or client just ask?</label>
+                  <textarea id="call-input" rows="3" placeholder="e.g. Can you give a 15% discount, Net 90 terms, or perpetual ad rights?"></textarea>
+                  <div class="row">
+                    <span style="font-size:11px;color:#86868B;">Closing window hides to tray</span>
+                    <button class="btn" id="btn-whisper">Get Whisper</button>
+                  </div>
+                </div>
+                <div id="whisper-out" class="card" style="display:none;"></div>
+              </section>
+
+              <section id="tab-shield" class="panel">
+                <div class="card">
+                  <label for="clause-input">Paste a contract clause to check for traps</label>
+                  <textarea id="clause-input" rows="3" placeholder="Paste usage rights, revisions, or payment terms..."></textarea>
+                  <div class="row">
+                    <span></span>
+                    <button class="btn" id="btn-scan">Scan Clause</button>
+                  </div>
+                </div>
+                <div id="scan-out" class="card" style="display:none;"></div>
+
+                <div class="card">
+                  <label>Quick Net Payout Check</label>
+                  <div class="row" style="margin-top:0;">
+                    <input id="amt-in" type="number" placeholder="Deal amount..." />
+                    <select id="curr-in" style="width:120px;">
+                      <option value="USD">USD ($)</option>
+                      <option value="INR">INR (₹)</option>
+                      <option value="EUR">EUR (€)</option>
+                    </select>
+                  </div>
+                  <div id="payout-out" class="out" style="margin-top:10px;">Enter an amount to calculate net payout.</div>
+                </div>
+              </section>
+
+              <section id="tab-brief" class="panel">
+                <div class="card">
+                  <label for="note-in">Capture a promise or follow-up</label>
+                  <input id="note-in" type="text" placeholder="e.g. Send revised proposal to Alex tomorrow" />
+                  <div class="row">
+                    <span style="font-size:11px;color:#86868B;">Saved locally on this device</span>
+                    <button class="btn" id="btn-add-note">Save Promise</button>
+                  </div>
+                </div>
+                <div id="brief-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+              </section>
+
+              <section id="tab-connect" class="panel">
+                <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+                  <div style="font-size:13px;font-weight:600;">Threadlock Cloud Sync Status</div>
+                  <div id="cloud-status" class="out">Checking connection to threadlock-eight.vercel.app...</div>
+                  <button class="btn btn-soft" id="btn-check-cloud">Refresh Cloud Status</button>
+                </div>
+              </section>
+            </main>
+
+            <footer>Threadlock v1.0.1 · Press Ctrl+Shift+Space (Cmd+Shift+Space) to toggle · Right-click tray icon to quit</footer>
+
+            <script>
+              const API_BASE = 'https://threadlock-eight.vercel.app';
+              document.querySelectorAll('nav button').forEach(btn => {
+                btn.addEventListener('click', () => {
+                  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+                  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+                  btn.classList.add('active');
+                  document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+                  if (btn.dataset.tab === 'connect') checkCloud();
+                });
+              });
+
+              document.getElementById('btn-whisper').addEventListener('click', () => {
+                const t = document.getElementById('call-input').value.trim().toLowerCase();
+                const out = document.getElementById('whisper-out');
+                if (!t) return;
+                let tag = 'tag-green', label = 'Calm Pivot', msg = 'Acknowledge their point, anchor on your deliverables, and lock a clear 48-hour next step.';
+                if (t.includes('perpetuit') || t.includes('whitelisting') || t.includes('forever')) {
+                  tag = 'tag-red'; label = 'Usage Trap';
+                  msg = 'Offer 60-day paid usage now and keep monthly extensions optional at 25% of base fee—never bundle permanent rights for free.';
+                } else if (t.includes('net 90') || t.includes('net-90') || t.includes('net 60')) {
+                  tag = 'tag-amber'; label = 'Cash-Flow Guard';
+                  msg = 'Propose 50% upfront on sign-off and 50% Net-15 on delivery to protect working capital and upfront tax lockup.';
+                } else if (t.includes('discount') || t.includes('cheaper')) {
+                  tag = 'tag-amber'; label = 'Margin Guard';
+                  msg = 'A 15% discount on a 40% margin deal wipes out 37.5% of your profit. Hold price and offer milestone billing instead.';
+                }
+                out.innerHTML = `<span class="tag ${tag}">${label}</span><div class="out">${msg}</div>`;
+                out.style.display = 'block';
+              });
+
+              document.getElementById('btn-scan').addEventListener('click', () => {
+                const t = document.getElementById('clause-input').value.trim().toLowerCase();
+                const out = document.getElementById('scan-out');
+                if (!t) return;
+                const flags = [];
+                if (t.includes('perpetuit') || t.includes('irrevocable') || t.includes('whitelisting')) flags.push('Perpetual Usage Trap: Cap paid usage to 60 days.');
+                if (t.includes('unlimited revision') || t.includes('unlimited edits')) flags.push('Scope Creep: Limit included edits to 2 consolidated rounds.');
+                if (t.includes('net 90') || t.includes('net-90') || t.includes('net 60')) flags.push('Payment Delay: Counter with 50% advance + 50% Net-15.');
+                out.innerHTML = flags.length
+                  ? `<span class="tag tag-red">${flags.length} Trap(s) Caught</span><div class="out">${flags.join('<br><br>')}</div>`
+                  : `<span class="tag tag-green">Looks Clean</span><div class="out">No perpetuity, unlimited-revision, or Net-60/90 traps found.</div>`;
+                out.style.display = 'block';
+              });
+
+              function calcPayout() {
+                const v = Number(document.getElementById('amt-in').value);
+                const c = document.getElementById('curr-in').value;
+                const o = document.getElementById('payout-out');
+                if (!v || v <= 0) { o.textContent = 'Enter an amount to calculate net payout.'; return; }
+                if (c === 'INR') {
+                  const gst = Math.round(v * 0.18), tds = v > 30000 ? Math.round(v * 0.10) : 0;
+                  o.innerHTML = `<strong>Net bank payout: ₹${(v + gst - tds).toLocaleString('en-IN')}</strong><br>+₹${gst.toLocaleString('en-IN')} GST${tds ? ` · −₹${tds.toLocaleString('en-IN')} TDS (194J)` : ''}`;
+                } else {
+                  const s = c === 'EUR' ? '€' : '$';
+                  o.innerHTML = `<strong>Clean invoice total: ${s}${v.toLocaleString('en-US')}</strong>`;
+                }
+              }
+              document.getElementById('amt-in').addEventListener('input', calcPayout);
+              document.getElementById('curr-in').addEventListener('change', calcPayout);
+
+              let notes = [];
+              try { notes = JSON.parse(localStorage.getItem('tl_desktop_notes') || '[]'); } catch(e) {}
+              function renderNotes() {
+                const el = document.getElementById('brief-list');
+                el.innerHTML = notes.length ? notes.map((n, i) => `
+                  <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span style="font-size:12.5px;">${n.replace(/</g,'&lt;')}</span>
+                    <button class="btn btn-soft" data-del="${i}" style="padding:5px 10px;">Done</button>
+                  </div>`).join('') : '<div class="out">No open promises yet. Add one above.</div>';
+                el.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+                  notes.splice(Number(b.dataset.del), 1);
+                  try { localStorage.setItem('tl_desktop_notes', JSON.stringify(notes)); } catch(e) {}
+                  renderNotes();
+                }));
+              }
+              document.getElementById('btn-add-note').addEventListener('click', () => {
+                const inp = document.getElementById('note-in');
+                if (!inp.value.trim()) return;
+                notes.unshift(inp.value.trim());
+                inp.value = '';
+                try { localStorage.setItem('tl_desktop_notes', JSON.stringify(notes)); } catch(e) {}
+                renderNotes();
+              });
+              renderNotes();
+
+              async function checkCloud() {
+                const el = document.getElementById('cloud-status');
+                el.textContent = 'Checking Threadlock Cloud...';
+                try {
+                  const r = await fetch(API_BASE + '/health');
+                  if (r.ok) {
+                    const d = await r.json();
+                    el.innerHTML = `<strong>Connected to Threadlock Cloud</strong><br>Live LLM Assist: ${d.live_llm_enabled ? 'Active' : 'Offline Fast-Path Mode'}`;
+                    return;
+                  }
+                } catch (e) {}
+                el.innerHTML = '<strong>Running in Local Offline Mode</strong><br>All whispers, contract scans, payout math, and local promises work with zero internet.';
+              }
+              document.getElementById('btn-check-cloud').addEventListener('click', checkCloud);
+            </script>
+          </body>
+          </html>
+          EOF
 
           cat << 'EOF' > desktop/src-tauri/Cargo.toml
           [package]
           name = "threadlock"
-          version = "1.0.0"
+          version = "1.0.1"
           description = "Threadlock — The quiet app that always has your back"
           edition = "2021"
 
@@ -47,7 +300,7 @@ jobs:
           tauri-build = { version = "2", features = [] }
 
           [dependencies]
-          tauri = { version = "2", features = ["macos-private-api"] }
+          tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
           tauri-plugin-global-shortcut = "2"
           serde = { version = "1", features = ["derive"] }
           serde_json = "1"
@@ -72,8 +325,25 @@ jobs:
 
           mod stealth;
 
-          use tauri::Manager;
+          use tauri::{
+              menu::{Menu, MenuItem},
+              tray::TrayIconBuilder,
+              Manager, WindowEvent,
+          };
           use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+          fn toggle_hud(app: &tauri::AppHandle) {
+              if let Some(window) = app.get_webview_window("whisper-hud") {
+                  let visible = window.is_visible().unwrap_or(false);
+                  if visible {
+                      let _ = window.hide();
+                  } else {
+                      stealth::enable_screen_share_stealth(&window);
+                      let _ = window.show();
+                      let _ = window.set_focus();
+                  }
+              }
+          }
 
           fn main() {
               tauri::Builder::default()
@@ -81,25 +351,38 @@ jobs:
                       tauri_plugin_global_shortcut::Builder::new()
                           .with_handler(|app, _shortcut, event| {
                               if event.state() == ShortcutState::Pressed {
-                                  if let Some(window) = app.get_webview_window("whisper-hud") {
-                                      let visible = window.is_visible().unwrap_or(false);
-                                      if visible {
-                                          let _ = window.hide();
-                                      } else {
-                                          stealth::enable_screen_share_stealth(&window);
-                                          let _ = window.show();
-                                          let _ = window.set_focus();
-                                      }
-                                  }
+                                  toggle_hud(app);
                               }
                           })
                           .build(),
                   )
+                  .on_window_event(|window, event| {
+                      if let WindowEvent::CloseRequested { api, .. } = event {
+                          api.prevent_close();
+                          let _ = window.hide();
+                      }
+                  })
                   .setup(|app| {
                       if let Some(window) = app.get_webview_window("whisper-hud") {
                           stealth::enable_screen_share_stealth(&window);
                       }
-                      app.global_shortcut().register(stealth::MANUAL_SUMMON_HOTKEY)?;
+                      let _ = app.global_shortcut().register(stealth::MANUAL_SUMMON_HOTKEY);
+
+                      let toggle_item = MenuItem::with_id(app, "toggle", "Show / Hide Threadlock", true, None::<&str>)?;
+                      let quit_item = MenuItem::with_id(app, "quit", "Quit Threadlock", true, None::<&str>)?;
+                      let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
+
+                      let mut tray_builder = TrayIconBuilder::new()
+                          .menu(&menu)
+                          .on_menu_event(|app, event| match event.id.as_ref() {
+                              "toggle" => toggle_hud(app),
+                              "quit" => app.exit(0),
+                              _ => {}
+                          });
+                      if let Some(icon) = app.default_window_icon().cloned() {
+                          tray_builder = tray_builder.icon(icon);
+                      }
+                      let _ = tray_builder.build(app);
                       Ok(())
                   })
                   .run(tauri::generate_context!())
@@ -121,10 +404,10 @@ jobs:
           {
             "$schema": "https://schema.tauri.app/config/2",
             "productName": "Threadlock",
-            "version": "1.0.0",
+            "version": "1.0.1",
             "identifier": "app.threadlock.desktop",
             "build": {
-              "frontendDist": "../../web"
+              "frontendDist": "../app-ui"
             },
             "app": {
               "macOSPrivateApi": true,
@@ -132,14 +415,15 @@ jobs:
                 {
                   "label": "whisper-hud",
                   "title": "Threadlock",
-                  "width": 440,
-                  "height": 260,
-                  "transparent": true,
-                  "decorations": false,
+                  "width": 460,
+                  "height": 620,
+                  "resizable": true,
+                  "transparent": false,
+                  "decorations": true,
                   "alwaysOnTop": true,
-                  "skipTaskbar": true,
+                  "skipTaskbar": false,
                   "contentProtected": true,
-                  "visible": false
+                  "visible": true
                 }
               ]
             },
@@ -168,7 +452,7 @@ jobs:
           tauriScript: tauri
           tagName: v__VERSION__
           releaseName: 'Threadlock v__VERSION__'
-          releaseBody: 'Automated macOS (.dmg) and Windows (.exe / .msi) desktop installers.'
+          releaseBody: 'Threadlock v1.0.1 — Native Desktop Whisper App with System Tray, Hide-on-Close, and Screen-Share Stealth.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
