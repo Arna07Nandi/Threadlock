@@ -76,14 +76,14 @@ CONTRACT_RULES: List[Tuple[str, str, str, str, str]] = [
     (
         "PERPETUITY_WHITELISTING",
         "CRITICAL",
-        r"\b(in\s+perpetuity|perpetual|irrevocable|forever|worldwide\s+unlimited)\b",
+        r"\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b|\bunlimited\s+(?:usage|media|ad|worldwide)\b",
         "Grants lifetime paid ad/usage rights without recurring licensing fees (3x-5x value leak).",
         "Limit paid ad whitelisting to 60 days from publish; extensions billed at 25% of base fee per 30 days.",
     ),
     (
         "UNLIMITED_REVISIONS",
         "HIGH",
-        r"\b(unlimited\s+(revisions?|edits?|reshoots?|changes?)|until\s+fully\s+satisfied)\b",
+        r"\bunlimited\b[^.\n]{0,24}\b(?:revisions?|edits?|rounds?|changes?|reshoots?)\b|\b(?:revisions?|edits?)\b[^.\n]{0,20}\b(?:remain\s+)?unlimited\b",
         "Exposes team to unbounded unpaid scope creep.",
         "Cap deliverables at 2 consolidated revision rounds; additional edits billed at 15% per round.",
     ),
@@ -104,10 +104,18 @@ CONTRACT_RULES: List[Tuple[str, str, str, str, str]] = [
 ]
 
 
+def _has_affirmative_regex(text: str, pattern: str) -> bool:
+    for m in re.finditer(pattern, text, flags=re.IGNORECASE):
+        prefix = text[max(0, m.start() - 28):m.start()]
+        if not re.search(r"\b(?:no|not|never|without|neither|nor|excludes?|excluding|cannot|won't)\b[^.,;:\n]*$", prefix, flags=re.IGNORECASE):
+            return True
+    return False
+
+
 def scan_contract_clauses(contract_text: str) -> Dict[str, object]:
     findings: List[Dict[str, str]] = []
     for code, severity, pattern, why, redline in CONTRACT_RULES:
-        if re.search(pattern, contract_text, flags=re.IGNORECASE):
+        if _has_affirmative_regex(contract_text, pattern):
             findings.append(
                 {"code": code, "severity": severity, "why": why, "counter_redline": redline}
             )
