@@ -213,14 +213,22 @@ class DualSpeedDealBrain:
         actions: List[str] = []
         lower = body.lower()
 
-        # Detect revised pricing quote (₹, Rs, INR, $, €, £ — supports Indian lakh/comma formats too)
-        money_match = re.search(r"(?:₹|rs\.?|inr|\$|€|£)\s*([0-9][0-9,]{2,})", body, flags=re.IGNORECASE)
+        # Detect revised pricing quote (supports $50k, ₹1.5L, $4,800.50, ₹1,50,000)
+        money_match = re.search(
+            r"(?:₹|rs\.?|inr|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|l|lac|lakh|lakhs|m)?\b",
+            body,
+            flags=re.IGNORECASE,
+        )
         if money_match and any(w in lower for w in ["quote", "revised", "proposal", "final", "agreed", "budget", "invoice"]):
-            amt_major = int(money_match.group(1).replace(",", ""))
+            raw_num = float(money_match.group(1).replace(",", ""))
+            suffix = (money_match.group(2) or "").lower()
+            mult = 1000 if suffix == "k" else 100000 if suffix in ("l", "lac", "lakh", "lakhs") else 1000000 if suffix == "m" else 1
+            amt_minor = int(round(raw_num * mult * 100))
+            amt_major = amt_minor // 100
             self.graph.record_temporal_fact(
                 deal_id=deal_id,
                 predicate="PRICING_QUOTE",
-                value={"amount_paise": amt_major * 100, "raw_text": money_match.group(0)},
+                value={"amount_paise": amt_minor, "raw_text": money_match.group(0).strip()},
                 source_channel=channel,
             )
             actions.append(f"SUPERSEDED_QUOTE:{amt_major}")
