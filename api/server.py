@@ -18,10 +18,13 @@ import uuid
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from compliance.security_firewall import inspect_malicious_payload, redact_secrets
+from engine.agreement_diff import compare_agreement_drift
+from engine.supabase_store import SupabaseStore
+from engine.doc_extractor import extract_document_text, MAX_UPLOAD_BYTES
 from engine.business_math import compute_deal_economics, extract_gst_inclusive
 from engine.llm_client import ProductionLLMRouter
 from engine.usage_meter import UsageQuotaGuard
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import BaseModel
 
 from compliance.legal_guard import (
@@ -55,7 +58,10 @@ from integrations.payments import (
 DB_PATH = os.environ.get("THREADLOCK_DB_PATH", ":memory:")
 AUDIT_PATH = os.environ.get("THREADLOCK_AUDIT_PATH", ".threadlock/audit.jsonl")
 SIGNING_KEY_PATH = os.environ.get("THREADLOCK_SIGNING_KEY_PATH", ".threadlock/signing_key.pem")
+IS_PROD = os.environ.get("THREADLOCK_ENV", "development").lower() == "production"
 API_BEARER_TOKEN = os.environ.get("THREADLOCK_API_KEY", "tl_dev_secret_change_in_prod")
+if IS_PROD and (not API_BEARER_TOKEN or API_BEARER_TOKEN == "tl_dev_secret_change_in_prod"):
+    raise RuntimeError("THREADLOCK_API_KEY must be set to a strong secret when THREADLOCK_ENV=production.")
 WHATSAPP_WEBHOOK_SECRET = os.environ.get("WHATSAPP_WEBHOOK_SECRET", "wa_dev_secret")
 WHATSAPP_VERIFY_TOKEN = os.environ.get("WHATSAPP_VERIFY_TOKEN", "tl_meta_verify_token")
 GMAIL_PUBSUB_TOKEN = os.environ.get("GMAIL_PUBSUB_TOKEN", "tl_gmail_pubsub_secret")
@@ -69,10 +75,11 @@ brain = DualSpeedDealBrain(graph=graph)
 verifier = ProofCarryingTaxVerifier(graph=graph, key_path=SIGNING_KEY_PATH, audit_log_path=AUDIT_PATH)
 rate_limiter = SlidingWindowRateLimiter(max_requests=180, window_seconds=60)
 llm_router = ProductionLLMRouter()
-oauth_manager = OAuthConnectorManager()
+supabase_store = SupabaseStore()
+oauth_manager = OAuthConnectorManager(conn=graph.conn)
 usage_meter = UsageQuotaGuard(conn=graph.conn)
 
-allowed_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:8000").split(",") if o.strip()]
+allowed_origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:8000,https://threadlock-eight.vercel.app,tauri://localhost,http://tauri.localhost,https://tauri.localhost").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
@@ -92,6 +99,15 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
     return response
 
+
+def _parse_json_body(raw: bytes) -> Dict[str, Any]:
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON root must be an object.")
+        return data
+    except Exception:
+        raise HTTPException(status_code=400, detail="Malformed JSON webhook payload.")
 
 def _to_dict(model: BaseModel) -> Dict[str, Any]:
     return model.model_dump() if hasattr(model, "model_dump") else model.dict()
@@ -143,7 +159,7 @@ def serve_frontend() -> str:
 
 @app.get("/health")
 def health_check() -> Dict[str, str]:
-    return {"status": "ok", "public_key_ed25519": verifier.public_key_b64, "live_llm_enabled": llm_router.is_live_enabled}
+    return {"status": "ok", "public_key_ed25519": verifier.public_key_b64, "live_llm_enabled": llm_router.is_live_enabled, "cloud_persistence": "supabase" if supabase_store.is_enabled else "sqlite_local"}
 
 
 @app.get("/api/v1/plans")
@@ -166,7 +182,7 @@ async def webhook_whatsapp(
     raw = await request.body()
     if not verify_hmac_sha256(WHATSAPP_WEBHOOK_SECRET, raw, x_hub_signature_256, prefix="sha256="):
         raise HTTPException(status_code=401, detail="Invalid WhatsApp HMAC-SHA256 signature.")
-    payload = json.loads(raw.decode("utf-8"))
+    payload = _parse_json_body(raw)
     norm = normalize_whatsapp_webhook(payload)
     norm["sender"] = sanitize_untrusted_text(norm["sender"])
     norm["body"] = sanitize_untrusted_text(norm["body"])
@@ -183,7 +199,7 @@ async def webhook_slack(
     raw = await request.body()
     if not verify_slack_signature(SLACK_SIGNING_SECRET, x_slack_request_timestamp, raw, x_slack_signature):
         raise HTTPException(status_code=401, detail="Invalid or expired Slack signature.")
-    payload = json.loads(raw.decode("utf-8"))
+    payload = _parse_json_body(raw)
     norm = normalize_slack_webhook(payload)
     norm["sender"] = sanitize_untrusted_text(norm["sender"])
     norm["body"] = sanitize_untrusted_text(norm["body"])
@@ -198,7 +214,10 @@ async def webhook_razorpay(
     raw = await request.body()
     if not verify_razorpay_webhook(RAZORPAY_WEBHOOK_SECRET, raw, x_razorpay_signature):
         raise HTTPException(status_code=401, detail="Invalid Razorpay webhook signature.")
-    return handle_subscription_event("razorpay", json.loads(raw.decode("utf-8")))
+    res = handle_subscription_event("razorpay", _parse_json_body(raw))
+    if res.get("entitlement_active") and res.get("plan_id") in ("solo_pro", "agency_team"):
+        usage_meter.set_plan(res["customer_id"], res["plan_id"])
+    return res
 
 
 @app.post("/webhooks/stripe")
@@ -208,7 +227,10 @@ async def webhook_stripe(
     raw = await request.body()
     if not verify_stripe_webhook(STRIPE_WEBHOOK_SECRET, raw, stripe_signature):
         raise HTTPException(status_code=401, detail="Invalid Stripe webhook signature.")
-    return handle_subscription_event("stripe", json.loads(raw.decode("utf-8")))
+    res = handle_subscription_event("stripe", _parse_json_body(raw))
+    if res.get("entitlement_active") and res.get("plan_id") in ("solo_pro", "agency_team"):
+        usage_meter.set_plan(res["customer_id"], res["plan_id"])
+    return res
 
 
 @app.post("/api/v1/import/90-day", dependencies=[Depends(require_api_auth)])
@@ -273,9 +295,12 @@ def oauth_status() -> Dict[str, Any]:
 
 
 @app.get("/auth/{provider}/start")
-def oauth_start(provider: str) -> Dict[str, Any]:
+def oauth_start(provider: str, redirect: int = 0):
     try:
-        return oauth_manager.build_authorize_url(provider)
+        data = oauth_manager.build_authorize_url(provider)
+        if redirect == 1 and data.get("configured") and data.get("authorize_url"):
+            return RedirectResponse(url=data["authorize_url"], status_code=302)
+        return data
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -391,12 +416,20 @@ def join_waitlist(request: Request, req: WaitlistRequest) -> Dict[str, Any]:
         """
     )
     from engine.bitemporal_graph import utc_now_iso
+    now_ts = utc_now_iso()
     graph.conn.execute(
         "INSERT OR IGNORE INTO waitlist_signups(email, platform, trial_days, created_at) VALUES (?, ?, 14, ?)",
-        (email_clean, plat, utc_now_iso()),
+        (email_clean, plat, now_ts),
     )
     graph.conn.commit()
-    return {"status": "reserved", "email": email_clean, "platform": plat, "trial_days": 14}
+    cloud_synced = supabase_store.upsert_waitlist(email_clean, plat, now_ts)
+    return {
+        "status": "reserved",
+        "email": email_clean,
+        "platform": plat,
+        "trial_days": 14,
+        "persisted": "supabase" if cloud_synced else "sqlite_local",
+    }
 
 
 @app.get("/webhooks/whatsapp")
@@ -415,7 +448,7 @@ async def webhook_gmail(request: Request, x_gmail_pubsub_token: Optional[str] = 
     if not x_gmail_pubsub_token or not hmac.compare_digest(x_gmail_pubsub_token, GMAIL_PUBSUB_TOKEN):
         raise HTTPException(status_code=401, detail="Invalid Gmail Pub/Sub verification token.")
     raw = await request.body()
-    payload = json.loads(raw.decode("utf-8"))
+    payload = _parse_json_body(raw)
     norm = normalize_gmail_webhook(payload)
     norm["sender"] = sanitize_untrusted_text(norm["sender"])
     norm["body"] = sanitize_untrusted_text(norm["body"])
@@ -469,3 +502,125 @@ async def custom_404_handler(request: Request, exc: HTTPException):
         "<body><div><h1>Page not found</h1><p style='color:#6E6E73'>That link does not exist on Threadlock.</p><a href='/'>Back to Threadlock</a></div></body></html>"
     )
     return HTMLResponse(content=html_404, status_code=404)
+
+
+class DesktopAskRequest(BaseModel):
+    query: str
+    deal_id: str = "default"
+    mode: str = "whisper"  # whisper | clause | rewrite
+
+
+@app.post("/api/v1/desktop/ask")
+async def desktop_ask_ai(request: Request, req: DesktopAskRequest) -> Dict[str, Any]:
+    """
+    Live Desktop Command Bar AI endpoint (rate-limited, firewall-guarded, zero keys on client).
+    Calls live ZDR Gemini/Claude when configured on Vercel; falls back cleanly to deterministic brain.
+    """
+    client_ip = request.client.host if request.client else "local"
+    if not rate_limiter.allow(client_ip):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded.")
+
+    # Enforce lightweight per-IP/user query cap so public desktop/ask cannot drain LLM credits
+    q_status = usage_meter.get_status(f"desk_{client_ip}")
+    if q_status["used"]["hud_queries"] >= q_status["limits"]["max_hud_queries"]:
+        raise HTTPException(status_code=402, detail="Desktop AI query quota reached; upgrade plan.")
+    graph.conn.execute("UPDATE usage_quotas SET hud_queries_used = hud_queries_used + 1 WHERE user_id = ?", (f"desk_{client_ip}",))
+    graph.conn.commit()
+    clean_q = sanitize_untrusted_text(req.query)
+    sec = inspect_malicious_payload(clean_q)
+    if not sec["safe"]:
+        return {
+            "source": "security_firewall",
+            "headline": "Blocked unsafe input",
+            "answer": "Threadlock's security firewall blocked a suspected injection payload.",
+            "proof": f"Threats: {', '.join(sec['threats_detected'])}",
+        }
+
+    # Check live ZDR LLM first if API keys are configured in Vercel env
+    if llm_router.is_live_enabled:
+        sys_prompt = (
+            "You are Threadlock, a calm, ultra-sharp live deal & negotiation companion. "
+            "Answer in strict JSON: "
+            '{"headline": "3-6 word punchy title", "answer": "1-2 crisp sentences the user can say word-for-word", "proof": "1 short supporting fact or math cue"}'
+        )
+        llm_out = await llm_router.extract_structured_json(sys_prompt, f"Mode: {req.mode} | User: {clean_q}", timeout_s=4.5)
+        if llm_out and llm_out.get("answer"):
+            return {
+                "source": "live_zdr_ai",
+                "headline": redact_secrets(str(llm_out.get("headline", "Live AI Whisper")))[:80],
+                "answer": redact_secrets(str(llm_out.get("answer", "")))[:450],
+                "proof": redact_secrets(str(llm_out.get("proof", "Powered by Threadlock ZDR AI")))[:200],
+            }
+
+    # Deterministic ultra-fast fallback
+    clause_scan = scan_contract_clauses(clean_q)
+    if clause_scan["red_flags"]:
+        top = clause_scan["red_flags"][0]
+        return {
+            "source": "deterministic_shield",
+            "headline": f"{top['severity']} Trap: {top['code'].replace('_', ' ').title()}",
+            "answer": top["counter_redline"],
+            "proof": top["why"],
+        }
+
+    hud = brain.evaluate_live_hud(req.deal_id, clean_q)
+    if hud.get("trigger"):
+        return {
+            "source": "deterministic_hud",
+            "headline": hud["hud_headline"],
+            "answer": hud["suggested_pivot"],
+            "proof": hud["proof_point"],
+        }
+
+    return {
+        "source": "deterministic_hud",
+        "headline": "Calm Executive Pivot",
+        "answer": "Acknowledge their point calmly, anchor on the concrete deliverables you are providing, and propose a 48-hour next step.",
+        "proof": "Add GEMINI_API_KEYS in Vercel Env Vars to unlock open-ended live AI answers.",
+    }
+
+
+class AgreementDiffRequest(BaseModel):
+    prior_agreed: str
+    incoming_contract: str
+
+
+@app.post("/api/v1/agreements/diff")
+def diff_agreement_terms(request: Request, req: AgreementDiffRequest) -> Dict[str, Any]:
+    client_ip = request.client.host if request.client else "local"
+    if not rate_limiter.allow(client_ip):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded.")
+    clean_prior = sanitize_untrusted_text(req.prior_agreed)
+    clean_incoming = sanitize_untrusted_text(req.incoming_contract)
+    result = compare_agreement_drift(clean_prior, clean_incoming)
+    if supabase_store.is_enabled:
+        supabase_store.log_agreement_diff_event(
+            clean_prior,
+            clean_incoming,
+            result.get("drift_count", 0),
+            [d.get("field", "") for d in result.get("drifts", [])],
+        )
+    return result
+
+
+class AgreementExtractRequest(BaseModel):
+    filename: str
+    content_base64: str
+
+
+@app.post("/api/v1/agreements/extract-text")
+def extract_agreement_file(request: Request, req: AgreementExtractRequest) -> Dict[str, Any]:
+    client_ip = request.client.host if request.client else "local"
+    if not rate_limiter.allow(client_ip):
+        raise HTTPException(status_code=429, detail="Rate limit exceeded.")
+    import base64 as _b64
+    try:
+        raw_bytes = _b64.b64decode(req.content_base64, validate=True)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid base64 file content.")
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File exceeds 5 MB limit.")
+    try:
+        return extract_document_text(req.filename, raw_bytes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
