@@ -101,6 +101,13 @@ CONTRACT_RULES: List[Tuple[str, str, str, str, str]] = [
         "Blocks high-paying future deals across broad verticals without an exclusivity fee.",
         "Restrict exclusivity to 3 named direct competitors for 30 days post-publish.",
     ),
+    (
+        "BROAD_IP_ASSIGNMENT",
+        "CRITICAL",
+        r"\b(?:assigns?|transfers?|swaps?)\b[^.\n]{0,28}\b(?:all\s+)?(?:ip|intellectual\s+property)\b|\bpre-?existing\s+(?:tools?|code|ip|materials?)\b|\bwork[\s-]made[\s-]for[\s-]hire\b",
+        "Transfers ownership of your reusable templates, code libraries, or pre-existing tools.",
+        "Carve out all pre-existing tools and background IP; transfer only final project deliverables upon full payment.",
+    ),
 ]
 
 
