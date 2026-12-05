@@ -144,7 +144,7 @@
       <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-16 pb-14 sm:pt-24 sm:pb-20 text-center space-y-6">
         <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-ink/[0.08] shadow-sm text-xs text-inkMuted font-medium">
           <span class="w-2 h-2 rounded-full bg-emerald-500 soft-pulse"></span>
-          <span>Quiet menu-bar companion · macOS &amp; Windows</span>
+          <span>For consultants &amp; client-service agencies · macOS &amp; Windows</span>
         </div>
 
         <h1 class="text-4xl sm:text-6xl lg:text-[66px] font-semibold display-tight leading-[1.05] text-ink">
@@ -305,6 +305,42 @@
         </div>
 
         <div id="own-result-area" aria-live="polite" class="hidden space-y-4 animate-fade-up"></div>
+
+        <!-- SIMPLE AGREEMENT CONTINUITY DIFF (Agreed vs. Incoming Contract) -->
+        <div class="muse-card rounded-2xl p-6 sm:p-8 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-semibold text-ink">Compare What You Agreed vs. What Arrived</h3>
+              <p class="text-xs text-inkMuted mt-0.5">Catch quiet drift in price, revision caps, payment terms, or usage rights before signing.</p>
+            </div>
+            <button type="button" id="btn-diff-example" class="min-h-[38px] px-3.5 py-1.5 rounded-full bg-stoneSoft hover:bg-neutral-200 text-xs font-medium text-ink transition-colors">
+              Try Example
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="diff-prior" class="block text-xs font-medium text-inkMuted mb-1.5">What you agreed (call / chat)</label>
+              <textarea id="diff-prior" rows="4" placeholder="e.g. Agreed $5,000, 2 revision rounds, Net-15, 60-day usage." class="w-full p-3.5 rounded-xl bg-linen border border-ink/[0.1] text-xs text-ink placeholder:text-inkLight focus:outline-none focus:border-ink leading-relaxed"></textarea>
+            </div>
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <label for="diff-incoming" class="block text-xs font-medium text-inkMuted">What arrived (contract / SOW)</label>
+                <label for="sow-file-input" class="cursor-pointer text-[11px] font-medium text-ink bg-linen hover:bg-ink/[0.06] border border-ink/[0.12] px-2.5 py-1 rounded-full transition">Upload .txt / .docx / .pdf</label>
+                <input id="sow-file-input" type="file" accept=".txt,.md,.docx,.pdf" class="hidden" onchange="handleSowFileUpload(event)" />
+              </div>
+              <textarea id="diff-incoming" rows="4" placeholder="e.g. Fee $4,500, unlimited revisions, Net-90, perpetual rights." class="w-full p-3.5 rounded-xl bg-linen border border-ink/[0.1] text-xs text-ink placeholder:text-inkLight focus:outline-none focus:border-ink leading-relaxed"></textarea>
+            </div>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="button" id="btn-run-diff" class="min-h-[44px] px-6 py-2.5 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium shadow-sm transition-colors">
+              Compare Agreements
+            </button>
+          </div>
+
+          <div id="diff-output" aria-live="polite" class="hidden space-y-2.5"></div>
+        </div>
 
         <!-- TRUE NET TAKE-HOME PAYOUT CHECK (Accurate across USD, EUR, GBP, INR) -->
         <div class="muse-card rounded-2xl p-6 sm:p-8 space-y-5">
@@ -723,6 +759,156 @@
     }
     document.getElementById('payout-input').addEventListener('input', updatePayout);
     document.getElementById('payout-currency').addEventListener('change', updatePayout);
+
+    function escHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Hardened Client-Side Agreement Drift Comparison (mirrors engine/agreement_diff.py)
+    function parseMoneyMinor(t) {
+      const m = t.match(/(₹|rs\.?|inr|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|l|lac|lakh|lakhs|m)?\b/i);
+      if (m) {
+        const n = parseFloat(m[2].replace(/,/g, ''));
+        const s = (m[3] || '').toLowerCase();
+        const mult = s === 'k' ? 1000 : (s === 'l' || s === 'lac' || s === 'lakh' || s === 'lakhs') ? 100000 : s === 'm' ? 1000000 : 1;
+        return { raw: m[0].trim(), minor: Math.round(n * mult * 100) };
+      }
+      const m2 = t.match(/\b(?:agreed|fee|price|quote|quoted|total|budget|amount|cost|retainer|rate|pay|payout|invoice)\s*(?:is|of|:|=|at)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|l|lac|lakh|lakhs|m)?\b/i);
+      if (m2) {
+        const n = parseFloat(m2[1].replace(/,/g, ''));
+        const s = (m2[2] || '').toLowerCase();
+        const mult = s === 'k' ? 1000 : (s === 'l' || s === 'lac' || s === 'lakh' || s === 'lakhs') ? 100000 : s === 'm' ? 1000000 : 1;
+        return { raw: (m2[1] + (m2[2] || '')).trim(), minor: Math.round(n * mult * 100) };
+      }
+      return null;
+    }
+    function parseRev(t) {
+      if (hasAffirmativeMatch(t, /\bunlimited\b[^.\n]{0,20}\b(?:revisions?|edits?|rounds?)\b|\b(?:revisions?|edits?)\b[^.\n]{0,16}\b(?:remain\s+)?unlimited\b/)) return 'unlimited';
+      const m = t.match(/\b(\d+|one|two|three|four|five)\s+(?:consolidated\s+)?(?:rounds?\s+of\s+)?(?:revisions?|edits?|rounds?)\b/i);
+      return m ? m[1].toLowerCase() : null;
+    }
+    function parseNet(t) {
+      const m = t.match(/\bnet[\s-]?(\d{1,3})\b/i);
+      return m ? Number(m[1]) : null;
+    }
+
+    
+    function copyPushbackReply() {
+      const txt = window.__lastPushbackReply || '';
+      if (!txt) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('Push-back reply copied!', 'bg-emerald-500'));
+      } else {
+        showToast('Select and copy the reply text above', 'bg-ink');
+      }
+    }
+
+    async function handleSowFileUpload(ev) {
+      const file = ev.target && ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('File must be under 5 MB', 'bg-rose-500');
+        return;
+      }
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const target = document.getElementById('diff-incoming');
+      if (ext === 'txt' || ext === 'md' || ext === 'csv') {
+        const text = await file.text();
+        target.value = text.trim();
+        showToast(`Loaded ${file.name}`, 'bg-emerald-500');
+        if (document.getElementById('diff-prior').value.trim()) runAgreementDiff();
+        return;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const resp = await fetch('/api/v1/agreements/extract-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, content_base64: btoa(bin) })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Could not read file');
+        target.value = data.text || '';
+        showToast(`Extracted ${file.name}`, 'bg-emerald-500');
+        if (document.getElementById('diff-prior').value.trim()) runAgreementDiff();
+      } catch (err) {
+        showToast(err.message || 'Upload needs the live API (.txt/.md works offline)', 'bg-amber-500');
+      } finally {
+        ev.target.value = '';
+      }
+    }
+
+    function runAgreementDiff() {
+      const prior = document.getElementById('diff-prior').value.trim();
+      const inc = document.getElementById('diff-incoming').value.trim();
+      const out = document.getElementById('diff-output');
+      if (!prior || !inc) { showToast('Fill in both boxes to compare', 'bg-amber-400'); return; }
+
+      const drifts = [];
+      const pm = parseMoneyMinor(prior), cm = parseMoneyMinor(inc);
+      if (pm && cm && pm.minor !== cm.minor) {
+        drifts.push({ field: 'Price / Fee', agreed: pm.raw, incoming: cm.raw });
+      }
+      const pr = parseRev(prior), cr = parseRev(inc);
+      if (cr === 'unlimited' && pr !== 'unlimited') {
+        drifts.push({ field: 'Revisions', agreed: pr ? `${pr} rounds` : 'Limited', incoming: 'Unlimited revisions' });
+      } else if (pr && cr && pr !== cr) {
+        drifts.push({ field: 'Revisions', agreed: `${pr} rounds`, incoming: `${cr} rounds` });
+      }
+      const pn = parseNet(prior), cn = parseNet(inc);
+      if (cn !== null && ((pn !== null && cn > pn) || (pn === null && cn >= 45))) {
+        drifts.push({ field: 'Payment Terms', agreed: pn ? `Net-${pn}` : 'Faster terms', incoming: `Net-${cn}` });
+      }
+      if (hasAffirmativeMatch(inc, /\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b/) && !hasAffirmativeMatch(prior, /\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b/)) {
+        drifts.push({ field: 'Usage Rights', agreed: 'Time-limited', incoming: 'Perpetual / irrevocable' });
+      }
+      const ipRx = /\b(?:assigns?|transfers?|swaps?)\b[^.\n]{0,28}\b(?:all\s+)?(?:ip|intellectual\s+property)\b|\bpre-?existing\s+(?:tools?|code|ip|materials?)\b|\bwork[\s-]made[\s-]for[\s-]hire\b/;
+      if (hasAffirmativeMatch(inc, ipRx) && !hasAffirmativeMatch(prior, ipRx)) {
+        drifts.push({ field: 'IP Ownership', agreed: 'Deliverables only', incoming: 'All IP / pre-existing tools' });
+      }
+
+      if (drifts.length === 0) {
+        out.innerHTML = `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-medium">✓ No drift detected across price, revisions, payment terms, or usage rights.</div>`;
+      } else {
+        const cleanTerm = s => String(s || '').replace(/[.,;]+$/, '');
+        const replyLines = [
+          'Hi — thanks for sending over the draft.',
+          '',
+          'Quick note before I sign: I spotted a couple of small mismatches compared to what we agreed earlier:',
+          ...drifts.map(d => `- ${d.field}: we agreed on ${cleanTerm(d.agreed)}, while the draft lists ${cleanTerm(d.incoming)}.`),
+          '',
+          "Could we update these lines to match what we discussed? Once updated, I'll sign and get started right away.",
+          '',
+          'Thanks!'
+        ].join('\n');
+        window.__lastPushbackReply = replyLines;
+        out.innerHTML = drifts.map(d => `
+          <div class="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200 text-xs flex flex-wrap items-center justify-between gap-2">
+            <strong class="text-rose-800">${escHtml(d.field)} Drift</strong>
+            <span class="text-inkMuted">Agreed: <strong class="text-ink">${escHtml(d.agreed)}</strong> &rarr; Contract: <strong class="text-rose-700">${escHtml(d.incoming)}</strong></span>
+          </div>`).join('') + `
+          <div class="mt-3 p-4 rounded-xl bg-linen border border-ink/[0.1] text-xs space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-ink">Calm Push-Back Reply Draft</strong>
+              <button type="button" onclick="copyPushbackReply()" class="px-3 py-1 rounded-full bg-ink text-white text-[11px] font-medium hover:bg-ink/90 transition">Copy Reply</button>
+            </div>
+            <pre class="whitespace-pre-wrap font-sans text-inkMuted leading-relaxed text-xs">${escHtml(replyLines)}</pre>
+          </div>
+        `;
+      }
+      out.classList.remove('hidden');
+      showToast(drifts.length ? `Found ${drifts.length} agreement drift(s)` : 'Agreements match');
+    }
+
+    document.getElementById('btn-run-diff').addEventListener('click', runAgreementDiff);
+    document.getElementById('btn-diff-example').addEventListener('click', () => {
+      document.getElementById('diff-prior').value = 'Agreed on Tuesday call: $5,000 fee, 2 revision rounds, Net-15 payment, 60-day usage.';
+      document.getElementById('diff-incoming').value = 'SOW Draft: Total fee $4,500, unlimited revisions until satisfied, Net-90 payout, perpetual worldwide rights.';
+      runAgreementDiff();
+    });
 
     runStepLoop();
   </script>
