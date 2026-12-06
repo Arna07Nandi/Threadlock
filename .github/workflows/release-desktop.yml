@@ -126,10 +126,17 @@ jobs:
             <main>
               <section id="tab-whisper" class="panel active">
                 <div class="card">
-                  <label for="call-input">What did the buyer or client just ask?</label>
-                  <textarea id="call-input" rows="3" placeholder="e.g. Can you give a 15% discount, Net 90 terms, or perpetual ad rights?"></textarea>
+                  <div class="row" style="margin-top:0;margin-bottom:6px;">
+                    <label for="call-input" style="margin:0;">Live Call Whisper</label>
+                    <button class="btn btn-soft" id="btn-listen" style="padding:4px 10px;font-size:11px;">Start Live Listen</button>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:#52525B;margin-bottom:8px;cursor:pointer;">
+                    <input id="consent-check" type="checkbox" style="width:auto;margin:0;" />
+                    <span>Participants notified (call listening consent confirmed)</span>
+                  </label>
+                  <textarea id="call-input" rows="3" placeholder="Speak live (hands-free) or type what the buyer just asked: e.g. 15% discount, Net 90, or perpetual rights..."></textarea>
                   <div class="row">
-                    <span style="font-size:11px;color:#86868B;">Closing window hides to tray</span>
+                    <span id="listen-status" style="font-size:11px;color:#86868B;">Closing window hides to tray</span>
                     <button class="btn" id="btn-whisper">Get Whisper</button>
                   </div>
                 </div>
@@ -168,26 +175,39 @@ jobs:
 
               <section id="tab-brief" class="panel">
                 <div class="card">
-                  <label for="note-in">Capture a promise or follow-up</label>
-                  <input id="note-in" type="text" placeholder="e.g. Send revised proposal to Alex tomorrow" />
+                  <label for="note-in">Capture a client promise or follow-up</label>
+                  <div class="row" style="margin-top:0;gap:6px;">
+                    <input id="note-client" type="text" placeholder="Client (e.g. Acme)" style="width:120px;flex:none;" />
+                    <input id="note-in" type="text" placeholder="e.g. Send revised SOW by Friday" />
+                  </div>
                   <div class="row">
-                    <span style="font-size:11px;color:#86868B;">Saved locally on this device</span>
+                    <input id="precall-filter" type="text" placeholder="Pre-call search by client..." style="padding:6px 10px;font-size:11px;max-width:210px;" />
                     <button class="btn" id="btn-add-note">Save Promise</button>
                   </div>
+                </div>
+                <div class="row" id="bucket-tabs" style="margin-top:0;justify-content:flex-start;gap:6px;">
+                  <button class="btn" data-bucket="active" style="padding:5px 11px;font-size:11px;">Active (<span id="cnt-active">0</span>)</button>
+                  <button class="btn btn-soft" data-bucket="waiting" style="padding:5px 11px;font-size:11px;">Waiting (<span id="cnt-waiting">0</span>)</button>
+                  <button class="btn btn-soft" data-bucket="done" style="padding:5px 11px;font-size:11px;">Done (<span id="cnt-done">0</span>)</button>
                 </div>
                 <div id="brief-list" style="display:flex;flex-direction:column;gap:8px;"></div>
               </section>
 
               <section id="tab-connect" class="panel">
                 <div class="card" style="display:flex;flex-direction:column;gap:10px;">
-                  <div style="font-size:13px;font-weight:600;">Threadlock Cloud Sync Status</div>
+                  <div style="font-size:13px;font-weight:600;">Connect Your Workspace</div>
+                  <div style="font-size:11px;color:#86868B;">Opens securely in your default browser — tokens stay server-side.</div>
+                  <div id="oauth-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+                <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+                  <div style="font-size:13px;font-weight:600;">Threadlock Cloud Status</div>
                   <div id="cloud-status" class="out">Checking connection to threadlock-eight.vercel.app...</div>
-                  <button class="btn btn-soft" id="btn-check-cloud">Refresh Cloud Status</button>
+                  <button class="btn btn-soft" id="btn-check-cloud">Refresh Status</button>
                 </div>
               </section>
             </main>
 
-            <footer>Threadlock v1.1.0 · Press Ctrl+Shift+Space (Cmd+Shift+Space) to toggle · Right-click tray icon to quit</footer>
+            <footer>Threadlock v1.3.0 · Press Ctrl+Shift+Space (Cmd+Shift+Space) to toggle · Right-click tray icon to quit</footer>
 
             <script>
               const API_BASE = 'https://threadlock-eight.vercel.app';
@@ -201,23 +221,97 @@ jobs:
                 });
               });
 
-              document.getElementById('btn-whisper').addEventListener('click', () => {
-                const t = document.getElementById('call-input').value.trim().toLowerCase();
-                const out = document.getElementById('whisper-out');
-                if (!t) return;
-                let tag = 'tag-green', label = 'Calm Pivot', msg = 'Acknowledge their point, anchor on your deliverables, and lock a clear 48-hour next step.';
-                if (t.includes('perpetuit') || t.includes('whitelisting') || t.includes('forever')) {
-                  tag = 'tag-red'; label = 'Usage Trap';
-                  msg = 'Offer 60-day paid usage now and keep monthly extensions optional at 25% of base fee—never bundle permanent rights for free.';
-                } else if (t.includes('net 90') || t.includes('net-90') || t.includes('net 60')) {
-                  tag = 'tag-amber'; label = 'Cash-Flow Guard';
-                  msg = 'Propose 50% upfront on sign-off and 50% Net-15 on delivery to protect working capital and upfront tax lockup.';
-                } else if (t.includes('discount') || t.includes('cheaper')) {
-                  tag = 'tag-amber'; label = 'Margin Guard';
-                  msg = 'A 15% discount on a 40% margin deal wipes out 37.5% of your profit. Hold price and offer milestone billing instead.';
+              let recognition = null;
+              let isListening = false;
+              let lastAutoTriggerAt = 0;
+              const TRIGGER_RX = /\b(discount|net\s*45|net\s*60|net\s*90|unlimited|perpetu\w*|all\s+ip|work\s+made\s+for\s+hire|revisions?|budget|deadline)\b/i;
+
+              function stopListening(statusMsg) {
+                isListening = false;
+                if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+                const b = document.getElementById('btn-listen');
+                b.textContent = 'Start Live Listen';
+                b.className = 'btn btn-soft';
+                document.getElementById('listen-status').textContent = statusMsg || 'Listening paused';
+              }
+
+              document.getElementById('btn-listen').addEventListener('click', () => {
+                if (isListening) { stopListening('Listening stopped'); return; }
+                if (!document.getElementById('consent-check').checked) {
+                  document.getElementById('listen-status').textContent = 'Confirm participant consent first';
+                  return;
                 }
-                out.innerHTML = `<span class="tag ${tag}">${label}</span><div class="out">${msg}</div>`;
+                const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SR) {
+                  document.getElementById('listen-status').textContent = 'Live mic transcription unsupported in this WebView — type above';
+                  return;
+                }
+                recognition = new SR();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.lang = 'en-US';
+                isListening = true;
+                const b = document.getElementById('btn-listen');
+                b.textContent = 'Stop Listening';
+                b.className = 'btn';
+                document.getElementById('listen-status').textContent = 'Listening live (auto-whispers on deal triggers)...';
+
+                recognition.onresult = (event) => {
+                  let transcript = '';
+                  for (let i = Math.max(0, event.results.length - 3); i < event.results.length; i++) {
+                    transcript += event.results[i][0].transcript + ' ';
+                  }
+                  const clean = transcript.trim();
+                  if (!clean) return;
+                  document.getElementById('call-input').value = clean;
+                  const now = Date.now();
+                  if (TRIGGER_RX.test(clean) && now - lastAutoTriggerAt > 4500) {
+                    lastAutoTriggerAt = now;
+                    document.getElementById('btn-whisper').click();
+                  }
+                };
+                recognition.onerror = (e) => {
+                  stopListening('Mic error: ' + (e.error || 'permission denied'));
+                };
+                recognition.onend = () => {
+                  if (isListening) { try { recognition.start(); } catch { stopListening('Listening ended'); } }
+                };
+                try { recognition.start(); } catch { stopListening('Could not start mic'); }
+              });
+
+              document.getElementById('btn-whisper').addEventListener('click', async () => {
+                const raw = document.getElementById('call-input').value.trim();
+                if (!raw) return;
+                const out = document.getElementById('whisper-out');
                 out.style.display = 'block';
+                out.innerHTML = `<div class="out">Thinking quietly...</div>`;
+                try {
+                  const res = await fetch(API_BASE + '/api/v1/desktop/ask', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query: raw, mode: 'whisper' })
+                  });
+                  if (!res.ok) throw new Error('API error');
+                  const d = await res.json();
+                  const isLive = d.source === 'live_llm';
+                  const tagCls = isLive ? 'tag-green' : 'tag-amber';
+                  const badge = isLive ? 'Live AI Whisper' : 'Instant Guard';
+                  out.innerHTML = `<span class="tag ${tagCls}">${badge}</span>`
+                    + (d.headline ? `<div style="font-size:12px;font-weight:600;margin-top:6px;">${esc(d.headline)}</div>` : '')
+                    + `<div class="out" style="margin-top:4px;">${esc(d.answer || '')}</div>`
+                    + (d.proof ? `<div style="font-size:11px;color:#86868B;margin-top:6px;">${esc(d.proof)}</div>` : '');
+                } catch {
+                  const t = raw.toLowerCase();
+                  let tag = 'tag-green', label = 'Offline Pivot', msg = 'Acknowledge their point, anchor on deliverables, and lock a clear 48-hour next step.';
+                  if (t.includes('perpetu') || t.includes('forever') || t.includes('all ip')) {
+                    tag = 'tag-red'; label = 'Usage / IP Trap'; msg = 'Keep standard deliverable license; offer a 12-month buyout as a separate paid line item.';
+                  } else if (t.includes('net 60') || t.includes('net 90') || t.includes('net-60') || t.includes('net-90')) {
+                    tag = 'tag-amber'; label = 'Cash-Flow Guard'; msg = 'Propose 50% upfront deposit and 50% Net-15 on delivery to protect cash flow.';
+                  } else if (t.includes('discount') || t.includes('%')) {
+                    tag = 'tag-amber'; label = 'Margin Guard'; msg = 'Instead of cutting rate, trim one deliverable or exchange a 5% discount for 100% upfront payment.';
+                  }
+                  out.innerHTML = `<span class="tag ${tag}">${label}</span><div class="out" style="margin-top:4px;">${msg}</div>`;
+                }
               });
 
               const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -331,43 +425,137 @@ jobs:
               document.getElementById('amt-in').addEventListener('input', calcPayout);
               document.getElementById('curr-in').addEventListener('change', calcPayout);
 
-              let notes = [];
-              try { notes = JSON.parse(localStorage.getItem('tl_desktop_notes') || '[]'); } catch(e) {}
-              function renderNotes() {
-                const el = document.getElementById('brief-list');
-                el.innerHTML = notes.length ? notes.map((n, i) => `
-                  <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                    <span style="font-size:12.5px;">${n.replace(/</g,'&lt;')}</span>
-                    <button class="btn btn-soft" data-del="${i}" style="padding:5px 10px;">Done</button>
-                  </div>`).join('') : '<div class="out">No open promises yet. Add one above.</div>';
-                el.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
-                  notes.splice(Number(b.dataset.del), 1);
-                  try { localStorage.setItem('tl_desktop_notes', JSON.stringify(notes)); } catch(e) {}
-                  renderNotes();
-                }));
+              let activeBucket = 'active';
+              function loadPromises() {
+                try { return JSON.parse(localStorage.getItem('threadlock_promises_v2') || '[]'); }
+                catch { return []; }
               }
-              document.getElementById('btn-add-note').addEventListener('click', () => {
-                const inp = document.getElementById('note-in');
-                if (!inp.value.trim()) return;
-                notes.unshift(inp.value.trim());
-                inp.value = '';
-                try { localStorage.setItem('tl_desktop_notes', JSON.stringify(notes)); } catch(e) {}
-                renderNotes();
-              });
-              renderNotes();
+              function savePromises(list) {
+                localStorage.setItem('threadlock_promises_v2', JSON.stringify(list));
+              }
+              function renderBrief() {
+                const list = loadPromises();
+                const q = (document.getElementById('precall-filter').value || '').trim().toLowerCase();
+                const counts = { active: 0, waiting: 0, done: 0 };
+                list.forEach(item => { counts[item.status] = (counts[item.status] || 0) + 1; });
+                document.getElementById('cnt-active').textContent = counts.active;
+                document.getElementById('cnt-waiting').textContent = counts.waiting;
+                document.getElementById('cnt-done').textContent = counts.done;
 
-              async function checkCloud() {
-                const el = document.getElementById('cloud-status');
-                el.textContent = 'Checking Threadlock Cloud...';
+                document.querySelectorAll('#bucket-tabs button').forEach(btn => {
+                  btn.className = btn.dataset.bucket === activeBucket ? 'btn' : 'btn btn-soft';
+                });
+
+                const filtered = list.filter(item => {
+                  const matchBucket = q ? true : item.status === activeBucket;
+                  const matchQ = !q || (item.client || '').toLowerCase().includes(q) || (item.text || '').toLowerCase().includes(q);
+                  return matchBucket && matchQ;
+                });
+
+                const box = document.getElementById('brief-list');
+                if (!filtered.length) {
+                  box.innerHTML = `<div class="card out">${q ? 'No promises matching "' + esc(q) + '".' : 'Nothing in ' + esc(activeBucket) + ' yet.'}</div>`;
+                  return;
+                }
+                const nextLabel = s => s === 'active' ? '→ Waiting' : (s === 'waiting' ? '✓ Done' : '↺ Reopen');
+                const nextState = s => s === 'active' ? 'waiting' : (s === 'waiting' ? 'done' : 'active');
+                box.innerHTML = filtered.map(item => `
+                  <div class="card" style="padding:10px 12px;">
+                    <div class="row" style="margin-top:0;gap:8px;align-items:flex-start;">
+                      <div style="flex:1;">
+                        ${item.client ? `<span class="tag tag-amber" style="margin-bottom:4px;">${esc(item.client)}</span>` : ''}
+                        <div class="out">${esc(item.text)}</div>
+                      </div>
+                      <div style="display:flex;gap:4px;">
+                        <button class="btn btn-soft" data-adv="${esc(item.id)}" data-next="${nextState(item.status)}" style="padding:4px 8px;font-size:10px;">${nextLabel(item.status)}</button>
+                        <button class="btn btn-soft" data-del="${esc(item.id)}" style="padding:4px 7px;font-size:10px;">✕</button>
+                      </div>
+                    </div>
+                  </div>
+                `).join('');
+
+                box.querySelectorAll('[data-adv]').forEach(btn => {
+                  btn.addEventListener('click', () => {
+                    const all = loadPromises();
+                    const found = all.find(x => x.id === btn.dataset.adv);
+                    if (found) found.status = btn.dataset.next;
+                    savePromises(all);
+                    renderBrief();
+                  });
+                });
+                box.querySelectorAll('[data-del]').forEach(btn => {
+                  btn.addEventListener('click', () => {
+                    savePromises(loadPromises().filter(x => x.id !== btn.dataset.del));
+                    renderBrief();
+                  });
+                });
+              }
+
+              document.querySelectorAll('#bucket-tabs button').forEach(btn => {
+                btn.addEventListener('click', () => {
+                  activeBucket = btn.dataset.bucket;
+                  renderBrief();
+                });
+              });
+              document.getElementById('precall-filter').addEventListener('input', renderBrief);
+              document.getElementById('btn-add-note').addEventListener('click', () => {
+                const txt = document.getElementById('note-in').value.trim();
+                const client = document.getElementById('note-client').value.trim();
+                if (!txt) return;
+                const all = loadPromises();
+                all.unshift({ id: String(Date.now()), client, text: txt, status: 'active' });
+                savePromises(all);
+                document.getElementById('note-in').value = '';
+                activeBucket = 'active';
+                renderBrief();
+              });
+              renderBrief();
+
+              async function openExternalUrl(url) {
                 try {
-                  const r = await fetch(API_BASE + '/health');
-                  if (r.ok) {
-                    const d = await r.json();
-                    el.innerHTML = `<strong>Connected to Threadlock Cloud</strong><br>Live LLM Assist: ${d.live_llm_enabled ? 'Active' : 'Offline Fast-Path Mode'}`;
+                  if (window.__TAURI__ && window.__TAURI__.opener && window.__TAURI__.opener.openUrl) {
+                    await window.__TAURI__.opener.openUrl(url);
                     return;
                   }
-                } catch (e) {}
-                el.innerHTML = '<strong>Running in Local Offline Mode</strong><br>All whispers, contract scans, payout math, and local promises work with zero internet.';
+                } catch {}
+                window.open(url, '_blank', 'noopener');
+              }
+
+              async function checkCloud() {
+                const st = document.getElementById('cloud-status');
+                const oBox = document.getElementById('oauth-list');
+                st.textContent = 'Checking connection...';
+                try {
+                  const [hRes, aRes] = await Promise.all([
+                    fetch(API_BASE + '/health'),
+                    fetch(API_BASE + '/auth/status')
+                  ]);
+                  const h = await hRes.json();
+                  const a = aRes.ok ? await aRes.json() : { providers: {} };
+                  st.innerHTML = `<span class="tag tag-green">Connected</span><div class="out" style="margin-top:6px;">API live · DB: <strong>${esc(h.cloud_persistence || 'sqlite_local')}</strong> · Live AI: <strong>${h.live_llm_enabled ? 'On' : 'Guard Mode'}</strong></div>`;
+
+                  const p = a.providers || {};
+                  const items = [
+                    { key: 'google', name: 'Gmail & Google Calendar', info: p.google || {} },
+                    { key: 'slack', name: 'Slack Workspace', info: p.slack || {} }
+                  ];
+                  oBox.innerHTML = items.map(it => {
+                    const badge = it.info.connected
+                      ? '<span class="tag tag-green">Connected</span>'
+                      : (it.info.configured_on_server ? '<span class="tag tag-amber">Ready</span>' : '<span class="tag">Add OAuth Keys</span>');
+                    return `<div class="row" style="margin-top:0;padding:8px 10px;border:1px solid #ECEAE4;border-radius:10px;">
+                      <div><div style="font-size:12px;font-weight:600;">${esc(it.name)}</div><div style="margin-top:3px;">${badge}</div></div>
+                      <button class="btn" data-oauth="${esc(it.key)}" style="padding:6px 12px;font-size:11px;">Connect</button>
+                    </div>`;
+                  }).join('');
+                  oBox.querySelectorAll('[data-oauth]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                      openExternalUrl(API_BASE + '/auth/' + btn.dataset.oauth + '/start?redirect=1');
+                    });
+                  });
+                } catch {
+                  st.innerHTML = `<span class="tag tag-amber">Offline Mode</span><div class="out" style="margin-top:6px;">Local Agreement Diff, Payout Math, and Morning Brief still work offline.</div>`;
+                }
               }
               document.getElementById('btn-check-cloud').addEventListener('click', checkCloud);
             </script>
@@ -378,7 +566,7 @@ jobs:
           cat << 'EOF' > desktop/src-tauri/Cargo.toml
           [package]
           name = "threadlock"
-          version = "1.1.0"
+          version = "1.3.0"
           description = "Threadlock — The quiet app that always has your back"
           edition = "2021"
 
@@ -492,12 +680,13 @@ jobs:
           {
             "$schema": "https://schema.tauri.app/config/2",
             "productName": "Threadlock",
-            "version": "1.1.0",
+            "version": "1.3.0",
             "identifier": "app.threadlock.desktop",
             "build": {
               "frontendDist": "../app-ui"
             },
             "app": {
+              "withGlobalTauri": true,
               "macOSPrivateApi": true,
               "windows": [
                 {
@@ -569,7 +758,7 @@ jobs:
           tauriScript: tauri
           tagName: v__VERSION__
           releaseName: 'Threadlock v__VERSION__'
-          releaseBody: 'Threadlock v1.1.0 — Native Desktop Whisper, Agreement Drift Diff (.txt/.docx/.pdf), Calm Push-Back Replies, System Tray & Screen-Share Stealth.'
+          releaseBody: 'Threadlock v1.3.0 — Hands-Free Live Call Listening (with Consent Guard), Live AI Call Whisper, Bond Active/Waiting/Done Triage, 1-Click Gmail/Calendar/Slack OAuth, Agreement Drift Diff (.txt/.docx/.pdf) & Screen-Share Stealth.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
