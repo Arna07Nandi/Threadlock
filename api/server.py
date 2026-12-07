@@ -158,7 +158,7 @@ def serve_frontend() -> str:
 
 
 @app.get("/health")
-def health_check() -> Dict[str, str]:
+def health_check() -> Dict[str, Any]:
     return {"status": "ok", "public_key_ed25519": verifier.public_key_b64, "live_llm_enabled": llm_router.is_live_enabled, "cloud_persistence": "supabase" if supabase_store.is_enabled else "sqlite_local"}
 
 
