@@ -293,7 +293,7 @@ jobs:
                   });
                   if (!res.ok) throw new Error('API error');
                   const d = await res.json();
-                  const isLive = d.source === 'live_llm';
+                  const isLive = d.source === 'live_llm' || d.source === 'live_zdr_ai';
                   const tagCls = isLive ? 'tag-green' : 'tag-amber';
                   const badge = isLive ? 'Live AI Whisper' : 'Instant Guard';
                   out.innerHTML = `<span class="tag ${tagCls}">${badge}</span>`
