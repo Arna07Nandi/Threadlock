@@ -1,12 +1,13 @@
 """
-Threadlock v1.1 — Zero-Dependency Supabase PostgREST Persistence Layer
-======================================================================
+Threadlock v1.1+ — Zero-Dependency Supabase PostgREST Persistence Layer
+=======================================================================
 Mirrors waitlist signups, OAuth connection metadata, and anonymized
 agreement-drift counts to Supabase Postgres over HTTPS when configured
 (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`).
 
-When unset (local dev, offline desktop, CI), fails open cleanly to
-Threadlock's local SQLite WAL store with zero extra dependencies.
+Supports BOTH legacy `service_role` JWT keys (`eyJhbG...`) and new
+Supabase `sb_secret_...` keys, auto-strips trailing `/rest/v1`, and
+falls back cleanly to local SQLite when unset or unreachable.
 """
 
 from __future__ import annotations
@@ -25,11 +26,13 @@ class SupabaseStore:
         self,
         url: Optional[str] = None,
         service_role_key: Optional[str] = None,
-        timeout_sec: float = 3.0,
+        timeout_sec: float = 5.0,
         transport: Optional[Callable[[urllib.request.Request, float], int]] = None,
     ) -> None:
-        raw_url = (url if url is not None else os.environ.get("SUPABASE_URL", "")).strip()
-        self.url = raw_url.rstrip("/")
+        raw_url = (url if url is not None else os.environ.get("SUPABASE_URL", "")).strip().rstrip("/")
+        if raw_url.endswith("/rest/v1"):
+            raw_url = raw_url[:-8].rstrip("/")
+        self.url = raw_url
         self.service_role_key = (
             service_role_key
             if service_role_key is not None
@@ -37,6 +40,7 @@ class SupabaseStore:
         ).strip()
         self.timeout_sec = timeout_sec
         self._transport = transport
+        self.last_error: str = ""
 
     @property
     def is_enabled(self) -> bool:
@@ -58,19 +62,28 @@ class SupabaseStore:
         body = json.dumps(payload).encode("utf-8")
         headers = {
             "apikey": self.service_role_key,
-            "Authorization": f"Bearer {self.service_role_key}",
             "Content-Type": "application/json",
             "Prefer": "resolution=merge-duplicates,return=minimal",
         }
+        # Only send Authorization: Bearer for JWT keys (eyJ...); new sb_secret_ keys use apikey only
+        if self.service_role_key.startswith("eyJ"):
+            headers["Authorization"] = f"Bearer {self.service_role_key}"
+
         req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
 
         try:
             if self._transport is not None:
                 status = self._transport(req, self.timeout_sec)
+                self.last_error = ""
                 return 200 <= int(status) < 300
             with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+                self.last_error = ""
                 return 200 <= int(resp.status) < 300
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        except urllib.error.HTTPError as e:
+            self.last_error = f"HTTP {e.code}"
+            return False
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            self.last_error = type(e).__name__
             return False
 
     def upsert_waitlist(
