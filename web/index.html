@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Threadlock — The Quiet App That Has Your Back</title>
+  <meta name="description" content="Threadlock is the quiet menu-bar companion that catches unfair contract clauses, calculates real net payouts, and keeps your client promises organized." />
+  <link rel="canonical" href="https://threadlock-eight.vercel.app/" />
+  <meta property="og:title" content="Threadlock — The Quiet App That Has Your Back" />
+  <meta property="og:description" content="Catch sneaky contract traps, preview real net payouts, and summon calm deal context in one shortcut—hidden from screen share." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://threadlock-eight.vercel.app/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Threadlock — The Quiet App That Has Your Back" />
+  <meta name="twitter:description" content="Catch sneaky contract traps, preview real net payouts, and keep every client promise organized." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231D1D1F'/%3E%3Cpath d='M16 7v18M9 12h14M9 20h14' stroke='%23FFFFFF' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'system-ui', 'sans-serif'],
+            serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+          },
+          colors: {
+            linen: '#FAF9F6',
+            paper: '#FFFFFF',
+            stoneSoft: '#F2F1EC',
+            ink: '#1D1D1F',
+            inkMuted: '#6E6E73',
+            inkLight: '#86868B',
+            appleBlue: '#0071E3',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      background-color: #FAF9F6;
+      color: #1D1D1F;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      scroll-behavior: smooth;
+      overflow-x: hidden;
+    }
+    .apple-glass {
+      background: rgba(250, 249, 246, 0.86);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+    }
+    .muse-canvas {
+      background-color: #F4F3EE;
+      background-image: radial-gradient(rgba(29, 29, 31, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .muse-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(29, 29, 31, 0.08);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.025), 0 14px 34px rgba(0, 0, 0, 0.035);
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    .frosted-whisper {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: saturate(200%) blur(24px);
+      -webkit-backdrop-filter: saturate(200%) blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 24px 60px rgba(29, 29, 31, 0.12), 0 2px 8px rgba(29, 29, 31, 0.04);
+    }
+    .ambient-wallpaper {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 218, 178, 0.45), transparent 45%),
+        radial-gradient(circle at 80% 25%, rgba(190, 218, 255, 0.48), transparent 48%),
+        radial-gradient(circle at 50% 85%, rgba(228, 212, 250, 0.42), transparent 52%),
+        #ECEAE4;
+    }
+    .display-tight { letter-spacing: -0.036em; }
+    @keyframes fillBar { from { width: 0%; } to { width: 100%; } }
+    .story-bar-run { animation: fillBar 4.8s linear forwards; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-up { animation: fadeUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes softPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .soft-pulse { animation: softPulse 2.6s infinite ease-in-out; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-ink selection:text-white">
+
+  <!-- ACCESSIBLE TOAST -->
+  <div id="toast-wrap" role="status" aria-live="polite" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none hidden">
+    <div class="px-4 py-2.5 rounded-full bg-ink text-white text-xs font-medium shadow-2xl flex items-center gap-2.5">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toast-text"></span>
+    </div>
+  </div>
+
+  <!-- RESPONSIVE APPLE-GLASS HEADER (Fixed 390px Mobile + 44px Touch Targets) -->
+  <header class="sticky top-0 z-40 apple-glass border-b border-ink/[0.07]">
+    <div class="max-w-5xl mx-auto px-3 sm:px-6 min-h-[64px] flex items-center justify-between gap-2">
+      <button id="btn-brand" type="button" class="flex items-center gap-2 min-h-[44px] focus:outline-none shrink-0">
+        <div class="w-8 h-8 rounded-[10px] bg-ink text-white flex items-center justify-center shadow-sm">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v18"/><path d="M5 8h14"/><path d="M5 16h14"/>
+          </svg>
+        </div>
+        <span class="font-semibold tracking-tight text-ink text-[15px]">Threadlock</span>
+      </button>
+
+      <!-- Desktop Segmented Pill -->
+      <nav aria-label="Primary" class="hidden sm:flex items-center gap-1 bg-stoneSoft p-1 rounded-full border border-ink/[0.06]">
+        <button type="button" data-page="home" class="page-tab min-h-[36px] px-4 py-1.5 rounded-full text-xs font-medium bg-white text-ink shadow-sm whitespace-nowrap transition-all">Overview</button>
+        <button type="button" data-page="try" class="page-tab min-h-[36px] px-4 py-1.5 rounded-full text-xs font-medium text-inkMuted hover:text-ink whitespace-nowrap transition-all">Try With Your Own Words</button>
+      </nav>
+
+      <!-- Right Actions (Auto-detects OS + Mobile Menu Toggle) -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btn-nav-download" class="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium whitespace-nowrap transition-colors shadow-sm">
+          Download
+        </button>
+        <button type="button" id="btn-mobile-toggle" aria-label="Toggle menu" aria-expanded="false" class="sm:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full border border-ink/10 text-ink">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Clean Mobile Dropdown (Zero wrapping or clipping at 390px) -->
+    <div id="mobile-drawer" class="hidden sm:hidden border-t border-ink/[0.07] bg-linen px-4 py-3 space-y-2">
+      <button type="button" data-page="home" class="page-tab-m w-full min-h-[44px] text-left px-4 rounded-xl text-sm font-medium bg-white text-ink shadow-sm">Overview</button>
+      <button type="button" data-page="try" class="page-tab-m w-full min-h-[44px] text-left px-4 rounded-xl text-sm font-medium text-inkMuted">Try With Your Own Words</button>
+      <button type="button" id="btn-mobile-waitlist" class="w-full min-h-[44px] text-left px-4 rounded-xl text-sm font-medium text-appleBlue">Join 14-Day Free Trial Waitlist</button>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full">
+
+    <!-- ===================================================================
+         PAGE 1: OVERVIEW (Honest, Calm, Accurate Positioning)
+         =================================================================== -->
+    <section id="page-home" class="page-view">
+
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-16 pb-14 sm:pt-24 sm:pb-20 text-center space-y-6">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-ink/[0.08] shadow-sm text-xs text-inkMuted font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 soft-pulse"></span>
+          <span>For consultants &amp; client-service agencies · macOS &amp; Windows</span>
+        </div>
+
+        <h1 class="text-4xl sm:text-6xl lg:text-[66px] font-semibold display-tight leading-[1.05] text-ink">
+          The quiet app that <span class="font-serif italic font-normal">always</span> has your back.
+        </h1>
+
+        <p class="text-base sm:text-xl text-inkMuted leading-relaxed max-w-2xl mx-auto">
+          Summon Threadlock in one shortcut during any call—hidden from screen share—to handle tough pricing questions, catch unfair contract clauses before you sign, calculate real net payouts, and keep client promises organized.
+        </p>
+
+        <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <button type="button" id="btn-hero-mac" class="min-h-[48px] px-7 py-3 rounded-full bg-ink hover:bg-neutral-800 text-white text-sm font-medium transition-all shadow-md flex items-center gap-2.5">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download for Mac</span>
+          </button>
+          <button type="button" id="btn-hero-win" class="min-h-[48px] px-7 py-3 rounded-full bg-white hover:bg-stoneSoft border border-ink/[0.12] text-ink text-sm font-medium transition-all shadow-sm">
+            Download for Windows
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-inkLight pt-1">
+          <span>Free desktop app · Hidden on screen share</span>
+          <span>·</span>
+          <button type="button" id="btn-hero-waitlist" class="text-appleBlue hover:underline font-medium min-h-[44px] inline-flex items-center">
+            Join 14-Day Cloud Sync Trial Waitlist &rarr;
+          </button>
+        </div>
+      </div>
+
+      <!-- ANIMATED 3-STEP WALKTHROUGH -->
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 pb-20">
+        <div class="rounded-[30px] muse-canvas border border-ink/[0.08] p-5 sm:p-10 shadow-inner space-y-8">
+          <div class="text-center max-w-xl mx-auto space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-inkLight">How it feels to use</div>
+            <h2 class="text-2xl sm:text-3xl font-semibold display-tight text-ink">
+              Out of sight until the moment you need it.
+            </h2>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div class="lg:col-span-5 space-y-3">
+              <button type="button" data-step="0" class="step-btn w-full text-left p-5 rounded-2xl bg-white border border-ink/15 shadow-sm space-y-2 transition-all">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-inkLight">01 · During a call</div>
+                <div class="text-sm font-semibold text-ink">Press one shortcut for calm context</div>
+                <p class="text-xs text-inkMuted leading-relaxed">
+                  Tap Ctrl+Shift+Space (or Cmd+Shift+Space) to pop up a private window—hidden from screen recorders—for instant pricing and negotiation cues.
+                </p>
+                <div class="h-1 w-full bg-stoneSoft rounded-full overflow-hidden">
+                  <div id="bar-0" class="h-full bg-ink rounded-full story-bar-run"></div>
+                </div>
+              </button>
+
+              <button type="button" data-step="1" class="step-btn w-full text-left p-5 rounded-2xl bg-linen/70 border border-ink/[0.06] space-y-2 transition-all">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-inkLight">02 · Before you sign</div>
+                <div class="text-sm font-semibold text-ink">Catch unfair clauses &amp; check real take-home</div>
+                <p class="text-xs text-inkMuted leading-relaxed">
+                  Spot perpetual rights, IP grabs, unlimited revisions, and Net-90 terms in seconds—and see your true net take-home after fees or TDS.
+                </p>
+                <div class="h-1 w-full bg-stoneSoft rounded-full overflow-hidden">
+                  <div id="bar-1" class="h-full bg-ink rounded-full w-0"></div>
+                </div>
+              </button>
+
+              <button type="button" data-step="2" class="step-btn w-full text-left p-5 rounded-2xl bg-linen/70 border border-ink/[0.06] space-y-2 transition-all">
+                <div class="text-[11px] font-semibold uppercase tracking-wider text-inkLight">03 · Every morning</div>
+                <div class="text-sm font-semibold text-ink">Keep every client promise organized</div>
+                <p class="text-xs text-inkMuted leading-relaxed">
+                  Track open promises locally right away, or join the 14-day Cloud Sync trial for automated 8:00 AM briefs across Gmail, Slack, and WhatsApp.
+                </p>
+                <div class="h-1 w-full bg-stoneSoft rounded-full overflow-hidden">
+                  <div id="bar-2" class="h-full bg-ink rounded-full w-0"></div>
+                </div>
+              </button>
+            </div>
+
+            <div class="lg:col-span-7">
+              <div class="rounded-[24px] ambient-wallpaper border border-ink/[0.08] p-6 sm:p-10 min-h-[320px] flex items-center justify-center">
+                <div id="stage-card" class="w-full max-w-md animate-fade-up"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- WHO IT'S BUILT FOR -->
+      <div class="bg-white border-t border-b border-ink/[0.07]">
+        <div class="max-w-5xl mx-auto px-4 sm:px-6 py-16 space-y-10">
+          <div class="max-w-2xl space-y-2">
+            <div class="text-xs font-semibold uppercase tracking-wider text-inkLight">Built for people who close their own deals</div>
+            <h2 class="text-3xl font-semibold display-tight text-ink">
+              One quiet companion from negotiation to payout.
+            </h2>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="p-6 rounded-2xl bg-linen border border-ink/[0.06] space-y-2">
+              <div class="text-xs font-semibold text-inkLight">Founders &amp; Agencies</div>
+              <div class="text-base font-semibold text-ink">Protect margins</div>
+              <p class="text-xs text-inkMuted leading-relaxed">Stop giving away 37% of your profit on casual discounts or losing track of client follow-ups.</p>
+            </div>
+            <div class="p-6 rounded-2xl bg-linen border border-ink/[0.06] space-y-2">
+              <div class="text-xs font-semibold text-inkLight">Independent Creatives</div>
+              <div class="text-base font-semibold text-ink">Sign with confidence</div>
+              <p class="text-xs text-inkMuted leading-relaxed">Catch perpetual usage rights, pre-existing IP grabs, and Net-90 traps before signing a brand deal.</p>
+            </div>
+            <div class="p-6 rounded-2xl bg-linen border border-ink/[0.06] space-y-2">
+              <div class="text-xs font-semibold text-inkLight">Lean Sales Teams</div>
+              <div class="text-base font-semibold text-ink">Stay sharp live</div>
+              <p class="text-xs text-inkMuted leading-relaxed">Summon calm objection pivots with one shortcut—zero meeting bots and zero clutter.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CTA STRIP -->
+      <div class="max-w-5xl mx-auto px-4 sm:px-6 py-14 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <div class="space-y-1">
+          <h3 class="text-base font-semibold text-ink">Private by default. Always under your control.</h3>
+          <p class="text-sm text-inkMuted">Your text is never used to train AI, and nothing is ever sent without your tap.</p>
+        </div>
+        <div class="flex flex-wrap gap-2.5">
+          <button type="button" id="btn-footer-try" class="min-h-[44px] px-5 py-2.5 rounded-full bg-white hover:bg-stoneSoft border border-ink/[0.12] text-xs font-medium text-ink shadow-sm transition-colors">
+            Try Live Sandbox &rarr;
+          </button>
+          <button type="button" id="btn-footer-waitlist" class="min-h-[44px] px-5 py-2.5 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium shadow-sm transition-colors">
+            Join 14-Day Trial Waitlist
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         PAGE 2: LIVE SANDBOX (Negation-Aware Regex Detector + True Net Payout)
+         =================================================================== -->
+    <section id="page-try" class="page-view hidden">
+      <div class="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div class="space-y-2 border-b border-ink/[0.08] pb-6">
+          <div class="text-xs font-semibold uppercase tracking-wider text-inkLight">Live Sandbox</div>
+          <h2 class="text-3xl font-semibold display-tight text-ink">Test Threadlock on your own text</h2>
+          <p class="text-sm text-inkMuted">Paste any real email, chat message, or contract clause below. Handles negation (e.g., &ldquo;will NOT grant perpetual rights&rdquo;), plurals, IP assignment, and Net 30–120 terms.</p>
+        </div>
+
+        <div class="muse-card rounded-2xl p-6 sm:p-8 space-y-5">
+          <div>
+            <label for="user-own-text" class="block text-xs font-semibold text-ink mb-2">Paste a message, call note, or contract paragraph</label>
+            <textarea id="user-own-text" rows="6" placeholder="Paste your own text here... (e.g., perpetual worldwide rights, unlimited revisions, IP assignment, Net 90/120 payment terms, or a promised follow-up)" class="w-full p-4 rounded-xl bg-linen border border-ink/[0.1] text-sm text-ink placeholder:text-inkLight focus:outline-none focus:border-ink leading-relaxed"></textarea>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-xs text-inkLight">Runs privately in your browser · Decision-support only, not legal advice.</span>
+            <div class="flex items-center gap-2">
+              <button type="button" id="btn-clear-input" class="min-h-[44px] px-4 py-2 rounded-full text-xs font-medium text-inkMuted hover:text-ink transition-colors">Clear</button>
+              <button type="button" id="btn-analyze-own" class="min-h-[44px] px-6 py-2.5 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium shadow-sm transition-colors">
+                Check Now
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="own-result-area" aria-live="polite" class="hidden space-y-4 animate-fade-up"></div>
+
+        <!-- SIMPLE AGREEMENT CONTINUITY DIFF (Agreed vs. Incoming Contract) -->
+        <div class="muse-card rounded-2xl p-6 sm:p-8 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-semibold text-ink">Compare What You Agreed vs. What Arrived</h3>
+              <p class="text-xs text-inkMuted mt-0.5">Catch quiet drift in price, revision caps, payment terms, or usage rights before signing.</p>
+            </div>
+            <button type="button" id="btn-diff-example" class="min-h-[38px] px-3.5 py-1.5 rounded-full bg-stoneSoft hover:bg-neutral-200 text-xs font-medium text-ink transition-colors">
+              Try Example
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="diff-prior" class="block text-xs font-medium text-inkMuted mb-1.5">What you agreed (call / chat)</label>
+              <textarea id="diff-prior" rows="4" placeholder="e.g. Agreed $5,000, 2 revision rounds, Net-15, 60-day usage." class="w-full p-3.5 rounded-xl bg-linen border border-ink/[0.1] text-xs text-ink placeholder:text-inkLight focus:outline-none focus:border-ink leading-relaxed"></textarea>
+            </div>
+            <div>
+              <div class="flex items-center justify-between gap-2 mb-1.5">
+                <label for="diff-incoming" class="block text-xs font-medium text-inkMuted">What arrived (contract / SOW)</label>
+                <label for="sow-file-input" class="cursor-pointer text-[11px] font-medium text-ink bg-linen hover:bg-ink/[0.06] border border-ink/[0.12] px-2.5 py-1 rounded-full transition">Upload .txt / .docx / .pdf</label>
+                <input id="sow-file-input" type="file" accept=".txt,.md,.docx,.pdf" class="hidden" onchange="handleSowFileUpload(event)" />
+              </div>
+              <textarea id="diff-incoming" rows="4" placeholder="e.g. Fee $4,500, unlimited revisions, Net-90, perpetual rights." class="w-full p-3.5 rounded-xl bg-linen border border-ink/[0.1] text-xs text-ink placeholder:text-inkLight focus:outline-none focus:border-ink leading-relaxed"></textarea>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2.5">
+            <button type="button" onclick="loadSampleDrift()" class="min-h-[44px] px-5 py-2.5 rounded-full bg-linen hover:bg-ink/[0.06] border border-ink/[0.12] text-ink text-xs font-medium transition-colors">
+              Try Sample Trap
+            </button>
+            <button type="button" id="btn-run-diff" class="min-h-[44px] px-6 py-2.5 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium shadow-sm transition-colors">
+              Compare Agreements
+            </button>
+          </div>
+
+          <div id="diff-output" aria-live="polite" class="hidden space-y-2.5"></div>
+        </div>
+
+        <!-- TRUE NET TAKE-HOME PAYOUT CHECK (Accurate across USD, EUR, GBP, INR) -->
+        <div class="muse-card rounded-2xl p-6 sm:p-8 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-semibold text-ink">Quick Net Take-Home Check</h3>
+              <p class="text-xs text-inkMuted mt-0.5">Preview true net take-home after payment processing fees or TDS (taxes collected for govt are shown separately).</p>
+            </div>
+            <select id="payout-currency" aria-label="Currency" class="min-h-[44px] px-3.5 py-1.5 rounded-full bg-stoneSoft border border-ink/[0.08] text-xs font-medium text-ink">
+              <option value="USD">USD ($)</option>
+              <option value="EUR">EUR (€)</option>
+              <option value="GBP">GBP (£)</option>
+              <option value="INR">INR (₹ · 194J/GST)</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+            <div>
+              <label for="payout-input" class="block text-xs font-medium text-inkMuted mb-1.5">Base deal fee (pre-tax)</label>
+              <input id="payout-input" type="number" min="0" placeholder="Enter amount..." class="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-linen border border-ink/[0.1] text-sm font-medium text-ink placeholder:text-inkLight focus:outline-none focus:border-ink" />
+            </div>
+            <div id="payout-output" aria-live="polite" class="p-4 rounded-xl bg-linen border border-ink/[0.06] text-xs text-inkMuted leading-relaxed">
+              Enter an amount to preview your true net take-home.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- CLEAN FOOTER WITH PRIVACY, TERMS & WAITLIST -->
+  <footer class="border-t border-ink/[0.08] bg-white">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-inkMuted">
+      <div class="flex items-center gap-2">
+        <span class="font-semibold text-ink">Threadlock</span>
+        <span>·</span>
+        <span>Decision-support software. Not legal or tax advice.</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-4">
+        <button type="button" id="btn-open-privacy" class="min-h-[44px] hover:text-ink transition-colors">Privacy Policy</button>
+        <button type="button" id="btn-open-terms" class="min-h-[44px] hover:text-ink transition-colors">Terms of Service</button>
+        <button type="button" id="btn-bottom-waitlist" class="min-h-[44px] text-appleBlue font-medium hover:underline">14-Day Trial Waitlist</button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- REACHABLE 14-DAY FREE TRIAL WAITLIST MODAL -->
+  <div id="waitlist-modal" class="fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-[26px] max-w-md w-full p-7 shadow-2xl border border-ink/[0.08] space-y-5 animate-fade-up">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Cloud Sync · 14-Day Free Trial</div>
+          <h3 class="text-xl font-semibold display-tight text-ink mt-1">Join the 14-day free trial waitlist</h3>
+          <p class="text-xs text-inkMuted mt-1 leading-relaxed">
+            Reserve early access to automated 8:00 AM WhatsApp/Slack briefs and live cloud sync across your inbox and calendar.
+          </p>
+        </div>
+        <button type="button" id="btn-close-wl" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-stoneSoft text-inkMuted hover:text-ink" aria-label="Close">✕</button>
+      </div>
+
+      <form id="waitlist-form" class="space-y-3">
+        <div class="flex bg-stoneSoft p-1 rounded-full border border-ink/[0.06] text-xs font-medium">
+          <button type="button" id="wl-os-mac" class="flex-1 min-h-[38px] rounded-full bg-white text-ink shadow-sm transition-all">macOS</button>
+          <button type="button" id="wl-os-win" class="flex-1 min-h-[38px] rounded-full text-inkMuted hover:text-ink transition-all">Windows</button>
+        </div>
+        <div>
+          <label for="wl-email" class="sr-only">Email address</label>
+          <input id="wl-email" type="email" required placeholder="Enter your email address..." class="w-full min-h-[44px] px-4 py-3 rounded-full bg-linen border border-ink/[0.12] text-xs text-ink placeholder:text-inkLight focus:outline-none focus:border-ink" />
+        </div>
+        <button type="submit" id="btn-wl-submit" class="w-full min-h-[44px] py-3 px-5 rounded-full bg-ink hover:bg-neutral-800 text-white text-xs font-medium transition-colors shadow-sm">
+          Reserve 14-Day Free Trial
+        </button>
+      </form>
+
+      <div id="wl-success-box" aria-live="polite" class="hidden p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+        <div class="font-semibold">You&apos;re on the early-access list.</div>
+        <p id="wl-success-detail" class="text-emerald-800"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRIVACY & TERMS MODAL -->
+  <div id="legal-modal" class="fixed inset-0 z-50 bg-ink/40 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="bg-white rounded-[24px] max-w-lg w-full p-7 shadow-2xl border border-ink/[0.08] space-y-4 animate-fade-up">
+      <div class="flex items-center justify-between">
+        <h3 id="legal-title" class="text-lg font-semibold text-ink">Privacy Policy</h3>
+        <button type="button" id="btn-close-legal" class="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-stoneSoft text-inkMuted" aria-label="Close">✕</button>
+      </div>
+      <div id="legal-body" class="text-xs text-inkMuted leading-relaxed space-y-2.5 max-h-80 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <script>
+    const MAC_INSTALLER_URL = 'https://github.com/Arna07Nandi/Threadlock/releases/download/v1.5.0/Threadlock_1.5.0_universal.dmg';
+    const WIN_INSTALLER_URL = 'https://github.com/Arna07Nandi/Threadlock/releases/download/v1.5.0/Threadlock_1.5.0_x64-setup.exe';
+
+    const isWindows = /Win/i.test(navigator.platform || navigator.userAgent || '');
+    let selectedPlatform = isWindows ? 'Windows' : 'macOS';
+
+    // Update navbar Download button to match visitor's actual OS
+    document.getElementById('btn-nav-download').textContent = isWindows ? 'Download for Windows' : 'Download for Mac';
+
+    function showToast(msg, dotClass = 'bg-emerald-400') {
+      const wrap = document.getElementById('toast-wrap');
+      document.getElementById('toast-text').textContent = msg;
+      document.getElementById('toast-dot').className = 'w-2 h-2 rounded-full ' + dotClass;
+      wrap.classList.remove('hidden');
+      clearTimeout(window.__tTimer);
+      window.__tTimer = setTimeout(() => wrap.classList.add('hidden'), 3200);
+    }
+
+    function switchPage(name) {
+      document.querySelectorAll('.page-view').forEach(el => el.classList.add('hidden'));
+      const target = document.getElementById('page-' + name);
+      if (target) target.classList.remove('hidden');
+      document.querySelectorAll('.page-tab').forEach(btn => {
+        const active = btn.dataset.page === name;
+        btn.className = active
+          ? 'page-tab min-h-[36px] px-4 py-1.5 rounded-full text-xs font-medium bg-white text-ink shadow-sm whitespace-nowrap transition-all'
+          : 'page-tab min-h-[36px] px-4 py-1.5 rounded-full text-xs font-medium text-inkMuted hover:text-ink whitespace-nowrap transition-all';
+      });
+      document.querySelectorAll('.page-tab-m').forEach(btn => {
+        const active = btn.dataset.page === name;
+        btn.className = active
+          ? 'page-tab-m w-full min-h-[44px] text-left px-4 rounded-xl text-sm font-medium bg-white text-ink shadow-sm'
+          : 'page-tab-m w-full min-h-[44px] text-left px-4 rounded-xl text-sm font-medium text-inkMuted';
+      });
+      document.getElementById('mobile-drawer').classList.add('hidden');
+      document.getElementById('btn-mobile-toggle').setAttribute('aria-expanded', 'false');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    document.querySelectorAll('.page-tab, .page-tab-m').forEach(btn => {
+      btn.addEventListener('click', () => switchPage(btn.dataset.page));
+    });
+    document.getElementById('btn-brand').addEventListener('click', () => switchPage('home'));
+    document.getElementById('btn-footer-try').addEventListener('click', () => switchPage('try'));
+    document.getElementById('btn-mobile-toggle').addEventListener('click', () => {
+      const d = document.getElementById('mobile-drawer');
+      const open = d.classList.toggle('hidden') === false;
+      document.getElementById('btn-mobile-toggle').setAttribute('aria-expanded', String(open));
+    });
+
+    // Direct OS-matched downloads
+    document.getElementById('btn-hero-mac').addEventListener('click', () => window.open(MAC_INSTALLER_URL, '_blank', 'noopener'));
+    document.getElementById('btn-hero-win').addEventListener('click', () => window.open(WIN_INSTALLER_URL, '_blank', 'noopener'));
+    document.getElementById('btn-nav-download').addEventListener('click', () => {
+      window.open(isWindows ? WIN_INSTALLER_URL : MAC_INSTALLER_URL, '_blank', 'noopener');
+    });
+
+    // Reachable Waitlist Modal (always opens cleanly!)
+    const wlModal = document.getElementById('waitlist-modal');
+    function setPlatform(plat) {
+      selectedPlatform = plat;
+      document.getElementById('wl-os-mac').className = plat === 'macOS' ? 'flex-1 min-h-[38px] rounded-full bg-white text-ink shadow-sm transition-all' : 'flex-1 min-h-[38px] rounded-full text-inkMuted hover:text-ink transition-all';
+      document.getElementById('wl-os-win').className = plat === 'Windows' ? 'flex-1 min-h-[38px] rounded-full bg-white text-ink shadow-sm transition-all' : 'flex-1 min-h-[38px] rounded-full text-inkMuted hover:text-ink transition-all';
+    }
+    function openWaitlistModal() {
+      setPlatform(selectedPlatform);
+      document.getElementById('mobile-drawer').classList.add('hidden');
+      wlModal.classList.remove('hidden');
+      wlModal.classList.add('flex');
+    }
+    function closeWaitlistModal() {
+      wlModal.classList.add('hidden');
+      wlModal.classList.remove('flex');
+    }
+
+    ['btn-hero-waitlist', 'btn-footer-waitlist', 'btn-bottom-waitlist', 'btn-mobile-waitlist'].forEach(id => {
+      document.getElementById(id).addEventListener('click', openWaitlistModal);
+    });
+    document.getElementById('btn-close-wl').addEventListener('click', closeWaitlistModal);
+    document.getElementById('wl-os-mac').addEventListener('click', () => setPlatform('macOS'));
+    document.getElementById('wl-os-win').addEventListener('click', () => setPlatform('Windows'));
+
+    document.getElementById('waitlist-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn-wl-submit');
+      const email = document.getElementById('wl-email').value.trim();
+      if (!email || !email.includes('@')) {
+        showToast('Please enter a valid email address', 'bg-amber-400');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Reserving...';
+      const isHosted = window.location.protocol.startsWith('http') && !window.location.hostname.includes('googleusercontent');
+      if (isHosted) {
+        try {
+          await fetch('/api/v1/waitlist', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, platform: selectedPlatform })
+          });
+        } catch (err) {}
+      }
+      document.getElementById('waitlist-form').classList.add('hidden');
+      document.getElementById('wl-success-detail').textContent =
+        `We reserved your 14-day Cloud Sync free trial for ${email} (${selectedPlatform}).`;
+      document.getElementById('wl-success-box').classList.remove('hidden');
+      showToast('14-day free trial reserved');
+    });
+
+    // Legal Modal (Privacy & Terms)
+    const legalModal = document.getElementById('legal-modal');
+    document.getElementById('btn-open-privacy').addEventListener('click', () => {
+      document.getElementById('legal-title').textContent = 'Privacy Policy';
+      document.getElementById('legal-body').innerHTML = `
+        <p><strong>Local-First by Default:</strong> Text pasted into the Live Sandbox or stored in the desktop app stays locally in your browser or device unless you explicitly opt into Cloud Sync.</p>
+        <p><strong>Zero Model Training:</strong> Your deal data, emails, and messages are never used to train foundation AI models.</p>
+        <p><strong>Waitlist Emails &amp; Deletion:</strong> Waitlist emails are used solely to send your early-access invite. You can request permanent erasure anytime under GDPR / India DPDP Act 2023.</p>`;
+      legalModal.classList.remove('hidden');
+      legalModal.classList.add('flex');
+    });
+    document.getElementById('btn-open-terms').addEventListener('click', () => {
+      document.getElementById('legal-title').textContent = 'Terms of Service';
+      document.getElementById('legal-body').innerHTML = `
+        <p><strong>Decision-Support Only:</strong> Threadlock contract flags, payout previews, and negotiation cues are automated decision-support tools and do not constitute legal advice or Chartered Accountant tax certification.</p>
+        <p><strong>User Consent Responsibility:</strong> When using desktop features during calls, you are responsible for complying with applicable local disclosure and consent laws.</p>`;
+      legalModal.classList.remove('hidden');
+      legalModal.classList.add('flex');
+    });
+    document.getElementById('btn-close-legal').addEventListener('click', () => {
+      legalModal.classList.add('hidden');
+      legalModal.classList.remove('flex');
+    });
+
+    // Animated 3-Step Walkthrough
+    const STAGE_VIEWS = [
+      `<div class="frosted-whisper rounded-2xl p-6 space-y-3.5 text-left">
+         <div class="flex items-center justify-between text-[11px]">
+           <span class="font-semibold text-emerald-700">● Hidden on screen share</span>
+           <span class="text-inkLight">Ctrl+Shift+Space</span>
+         </div>
+         <div class="text-sm font-semibold text-ink leading-snug">
+           Hold your base rate—a 15% discount on a 40% margin deal wipes out 37.5% of your profit.
+         </div>
+         <div class="text-[11px] text-inkLight">Offer milestone billing instead of cutting price.</div>
+       </div>`,
+      `<div class="muse-card rounded-2xl p-6 space-y-3.5 text-left">
+         <div class="flex items-center justify-between text-[11px]">
+           <span class="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold">Clause flagged</span>
+           <span class="text-inkLight">Negation-aware</span>
+         </div>
+         <div class="text-sm font-semibold text-ink">Perpetual rights or IP grab detected</div>
+         <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950">
+           Suggested edit: Cap paid usage to 60 days and exclude pre-existing tools from IP transfer.
+         </div>
+       </div>`,
+      `<div class="muse-card rounded-2xl p-6 space-y-3.5 text-left">
+         <div class="flex items-center justify-between text-[11px]">
+           <span class="font-semibold text-ink">Morning Promise List</span>
+           <span class="text-appleBlue font-medium">Approve-first</span>
+         </div>
+         <div class="p-3 rounded-xl bg-linen border border-ink/[0.06] text-xs text-ink">
+           Keep open follow-ups and invoice reminders neatly organized—nothing ever sends without your tap.
+         </div>
+       </div>`
+    ];
+
+    let curStep = 0, stepTimer = null;
+    function showStep(idx) {
+      curStep = idx;
+      const stage = document.getElementById('stage-card');
+      stage.classList.remove('animate-fade-up');
+      void stage.offsetWidth;
+      stage.innerHTML = STAGE_VIEWS[idx];
+      stage.classList.add('animate-fade-up');
+      document.querySelectorAll('.step-btn').forEach((btn, i) => {
+        btn.className = i === idx
+          ? 'step-btn w-full text-left p-5 rounded-2xl bg-white border border-ink/15 shadow-sm space-y-2 transition-all'
+          : 'step-btn w-full text-left p-5 rounded-2xl bg-linen/70 border border-ink/[0.06] space-y-2 transition-all';
+        const bar = document.getElementById('bar-' + i);
+        if (bar) bar.className = i === idx ? 'h-full bg-ink rounded-full story-bar-run' : 'h-full bg-ink rounded-full w-0';
+      });
+    }
+    function runStepLoop() {
+      clearInterval(stepTimer);
+      showStep(curStep);
+      stepTimer = setInterval(() => { curStep = (curStep + 1) % STAGE_VIEWS.length; showStep(curStep); }, 4800);
+    }
+    document.querySelectorAll('.step-btn').forEach(btn => btn.addEventListener('click', () => { curStep = Number(btn.dataset.step); runStepLoop(); }));
+
+    // =========================================================================
+    // NEGATION-AWARE REGEX CONTRACT & PROMISE ANALYZER (Fixes all P0 misses)
+    // =========================================================================
+    function hasAffirmativeMatch(text, regex) {
+      const gRegex = new RegExp(regex.source, 'gi');
+      let match;
+      while ((match = gRegex.exec(text)) !== null) {
+        const prefix = text.slice(Math.max(0, match.index - 28), match.index);
+        // Ignore if negated in the same clause (e.g. "will NOT grant perpetual", "no unlimited revisions")
+        const negated = /\b(?:no|not|never|without|neither|nor|excludes?|excluding|cannot|won't)\b[^.,;:\n]*$/i.test(prefix);
+        if (!negated) return match[0];
+      }
+      return null;
+    }
+
+    document.getElementById('btn-clear-input').addEventListener('click', () => {
+      document.getElementById('user-own-text').value = '';
+      document.getElementById('own-result-area').classList.add('hidden');
+    });
+
+    document.getElementById('btn-analyze-own').addEventListener('click', () => {
+      const raw = document.getElementById('user-own-text').value.trim();
+      const area = document.getElementById('own-result-area');
+      if (!raw) {
+        showToast('Paste your own message or clause first', 'bg-amber-400');
+        return;
+      }
+      const cards = [];
+
+      if (hasAffirmativeMatch(raw, /\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b|\bunlimited\s+(?:usage|media|ad|worldwide)\b/)) {
+        cards.push({
+          tag: 'Rights trap',
+          tone: 'bg-rose-50 text-rose-700 border-rose-200',
+          title: 'Permanent / perpetual usage rights detected',
+          body: 'This grants lifetime rights without renewal fees. Suggest capping paid usage to 60 days with optional monthly extensions.'
+        });
+      }
+      if (hasAffirmativeMatch(raw, /\b(?:assigns?|transfers?|swaps?)\b[^.\n]{0,28}\b(?:all\s+)?(?:ip|intellectual\s+property)\b|\bpre-?existing\s+(?:tools?|code|ip|materials?)\b|\bwork[\s-]made[\s-]for[\s-]hire\b/)) {
+        cards.push({
+          tag: 'IP ownership trap',
+          tone: 'bg-rose-50 text-rose-700 border-rose-200',
+          title: 'Broad IP assignment / pre-existing tools grab detected',
+          body: 'Carve out your pre-existing templates, code libraries, and background tools so only final project deliverables transfer upon full payment.'
+        });
+      }
+      if (hasAffirmativeMatch(raw, /\bunlimited\b[^.\n]{0,24}\b(?:revisions?|edits?|rounds?|changes?|reshoots?)\b|\b(?:revisions?|edits?)\b[^.\n]{0,20}\b(?:remain\s+)?unlimited\b/)) {
+        cards.push({
+          tag: 'Scope creep',
+          tone: 'bg-amber-50 text-amber-800 border-amber-200',
+          title: 'Unlimited free revisions detected',
+          body: 'Cap included edits at 2 consolidated rounds and bill additional rounds at 15% of base fee.'
+        });
+      }
+      const netMatch = hasAffirmativeMatch(raw, /\bnet[\s-]?(45|60|90|120)\b|\boverdue\b|\bpending\s+invoice\b/);
+      if (netMatch) {
+        cards.push({
+          tag: 'Payment radar',
+          tone: 'bg-amber-50 text-amber-800 border-amber-200',
+          title: `Extended payment delay detected (${netMatch})`,
+          body: 'Delayed payout locks up working capital. Suggest 50% upfront on sign-off and 50% Net-15 on delivery.'
+        });
+      } else if (hasAffirmativeMatch(raw, /\bnet[\s-]?30\b/)) {
+        cards.push({
+          tag: 'Payment note',
+          tone: 'bg-stoneSoft text-ink border-ink/10',
+          title: 'Net-30 payment term noted',
+          body: 'Standard Net-30 detected. Consider requesting a 50% milestone deposit upfront on larger projects.'
+        });
+      }
+      if (hasAffirmativeMatch(raw, /\b(?:i['’]?ll\s+send|will\s+send|will\s+share|promised|follow\s+up|by\s+friday|send\s+.*\btomorrow)\b/)) {
+        cards.push({
+          tag: 'Promise captured',
+          tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+          title: 'Open follow-up commitment detected',
+          body: 'Added to your follow-up checklist so you never forget to send what was promised.'
+        });
+      }
+
+      if (cards.length === 0) {
+        cards.push({
+          tag: 'All clear',
+          tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+          title: 'No risky clauses or urgent promises spotted',
+          body: 'No affirmative perpetuity, IP-grab, unlimited-revision, or Net-45+ payment traps were found in this text.'
+        });
+      }
+
+      area.innerHTML = cards.map(c => `
+        <div class="muse-card rounded-2xl p-5 space-y-2">
+          <span class="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${c.tone}">${c.tag}</span>
+          <div class="text-sm font-semibold text-ink">${c.title}</div>
+          <p class="text-xs text-inkMuted leading-relaxed">${c.body}</p>
+        </div>
+      `).join('');
+      area.classList.remove('hidden');
+      showToast('Analysis complete');
+    });
+
+    // =========================================================================
+    // TRUE NET TAKE-HOME PAYOUT CALCULATOR (Fixes INR GST & USD/EUR/GBP math!)
+    // =========================================================================
+    function updatePayout() {
+      const val = Number(document.getElementById('payout-input').value);
+      const curr = document.getElementById('payout-currency').value;
+      const out = document.getElementById('payout-output');
+      if (!val || val <= 0) {
+        out.textContent = 'Enter an amount to preview your true net take-home.';
+        return;
+      }
+      if (curr === 'INR') {
+        const tds = val > 30000 ? Math.round(val * 0.10) : 0;
+        const gst = Math.round(val * 0.18);
+        const trueTakeHome = val - tds;
+        const totalInvoice = val + gst;
+        out.innerHTML = `
+          <strong class="text-ink text-sm">Est. Net Take-Home: ₹${trueTakeHome.toLocaleString('en-IN')}</strong>
+          <div class="mt-1 space-y-0.5 text-[11px] text-inkMuted">
+            <div>• Base fee: ₹${val.toLocaleString('en-IN')} ${tds ? `− ₹${tds.toLocaleString('en-IN')} TDS (10% Sec 194J*)` : '(₹0 TDS if annual aggregate ≤ ₹30,000)'}</div>
+            <div>• GST (18%): +₹${gst.toLocaleString('en-IN')} <em>(collected on ₹${totalInvoice.toLocaleString('en-IN')} invoice &amp; remitted to govt — not take-home)</em></div>
+            <div class="text-inkLight">*TDS threshold of ₹30,000 applies per client annually; rate varies by 194J/194C.</div>
+          </div>`;
+      } else {
+        const sym = curr === 'EUR' ? '€' : curr === 'GBP' ? '£' : '$';
+        const cardFee = Math.round(val * 0.029);
+        const wireFee = Math.round(val * 0.01);
+        out.innerHTML = `
+          <strong class="text-ink text-sm">Est. Net Take-Home: ${sym}${(val - wireFee).toLocaleString('en-US')} (wire) · ${sym}${(val - cardFee).toLocaleString('en-US')} (card)</strong>
+          <div class="mt-1 space-y-0.5 text-[11px] text-inkMuted">
+            <div>• Gross invoice: ${sym}${val.toLocaleString('en-US')}</div>
+            <div>• Est. transfer fee: ~1% ACH/wire (−${sym}${wireFee.toLocaleString('en-US')}) or ~2.9% card (−${sym}${cardFee.toLocaleString('en-US')})</div>
+          </div>`;
+      }
+    }
+    document.getElementById('payout-input').addEventListener('input', updatePayout);
+    document.getElementById('payout-currency').addEventListener('change', updatePayout);
+
+    function escHtml(s) {
+      return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Hardened Client-Side Agreement Drift Comparison (mirrors engine/agreement_diff.py)
+    function parseMoneyMinor(t) {
+      const m = t.match(/(₹|rs\.?|inr|\$|€|£)\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|l|lac|lakh|lakhs|m)?\b/i);
+      if (m) {
+        const n = parseFloat(m[2].replace(/,/g, ''));
+        const s = (m[3] || '').toLowerCase();
+        const mult = s === 'k' ? 1000 : (s === 'l' || s === 'lac' || s === 'lakh' || s === 'lakhs') ? 100000 : s === 'm' ? 1000000 : 1;
+        return { raw: m[0].trim(), minor: Math.round(n * mult * 100) };
+      }
+      const m2 = t.match(/\b(?:agreed|fee|price|quote|quoted|total|budget|amount|cost|retainer|rate|pay|payout|invoice)\s*(?:is|of|:|=|at)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(k|l|lac|lakh|lakhs|m)?\b/i);
+      if (m2) {
+        const n = parseFloat(m2[1].replace(/,/g, ''));
+        const s = (m2[2] || '').toLowerCase();
+        const mult = s === 'k' ? 1000 : (s === 'l' || s === 'lac' || s === 'lakh' || s === 'lakhs') ? 100000 : s === 'm' ? 1000000 : 1;
+        return { raw: (m2[1] + (m2[2] || '')).trim(), minor: Math.round(n * mult * 100) };
+      }
+      return null;
+    }
+    function parseRev(t) {
+      if (hasAffirmativeMatch(t, /\bunlimited\b[^.\n]{0,20}\b(?:revisions?|edits?|rounds?)\b|\b(?:revisions?|edits?)\b[^.\n]{0,16}\b(?:remain\s+)?unlimited\b/)) return 'unlimited';
+      const m = t.match(/\b(\d+|one|two|three|four|five)\s+(?:consolidated\s+)?(?:rounds?\s+of\s+)?(?:revisions?|edits?|rounds?)\b/i);
+      return m ? m[1].toLowerCase() : null;
+    }
+    function parseNet(t) {
+      const m = t.match(/\bnet[\s-]?(\d{1,3})\b/i);
+      return m ? Number(m[1]) : null;
+    }
+
+    
+    
+    function loadSampleDrift() {
+      document.getElementById('diff-prior').value = 'Agreed $5,000 fixed fee, 2 revision rounds, Net-15 payment, client receives standard deliverable license.';
+      document.getElementById('diff-incoming').value = 'Total Fee $4,500 with unlimited revisions until final approval, Net-60 payment terms, work made for hire assigning all pre-existing tools and perpetual irrevocable IP rights.';
+      runAgreementDiff();
+      showToast('Loaded realistic SOW trap — 5 drifts caught!', 'bg-emerald-500');
+    }
+
+    function copyShareableSummary() {
+      const fields = window.__lastDriftFields || [];
+      if (!fields.length) return;
+      const summary = `Threadlock caught ${fields.length} hidden contract drift(s) before I signed (${fields.join(', ')}). Free no-signup checker: https://threadlock-eight.vercel.app/`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(summary).then(() => showToast('Anonymized summary copied — ready to share!', 'bg-emerald-500'));
+      } else {
+        showToast('Copy summary manually', 'bg-ink');
+      }
+    }
+
+    function copyPushbackReply() {
+      const txt = window.__lastPushbackReply || '';
+      if (!txt) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('Push-back reply copied!', 'bg-emerald-500'));
+      } else {
+        showToast('Select and copy the reply text above', 'bg-ink');
+      }
+    }
+
+    async function handleSowFileUpload(ev) {
+      const file = ev.target && ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('File must be under 5 MB', 'bg-rose-500');
+        return;
+      }
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const target = document.getElementById('diff-incoming');
+      if (ext === 'txt' || ext === 'md' || ext === 'csv') {
+        const text = await file.text();
+        target.value = text.trim();
+        showToast(`Loaded ${file.name}`, 'bg-emerald-500');
+        if (document.getElementById('diff-prior').value.trim()) runAgreementDiff();
+        return;
+      }
+      try {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        const resp = await fetch('/api/v1/agreements/extract-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: file.name, content_base64: btoa(bin) })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Could not read file');
+        target.value = data.text || '';
+        showToast(`Extracted ${file.name}`, 'bg-emerald-500');
+        if (document.getElementById('diff-prior').value.trim()) runAgreementDiff();
+      } catch (err) {
+        showToast(err.message || 'Upload needs the live API (.txt/.md works offline)', 'bg-amber-500');
+      } finally {
+        ev.target.value = '';
+      }
+    }
+
+    function runAgreementDiff() {
+      const prior = document.getElementById('diff-prior').value.trim();
+      const inc = document.getElementById('diff-incoming').value.trim();
+      const out = document.getElementById('diff-output');
+      if (!prior || !inc) { showToast('Fill in both boxes to compare', 'bg-amber-400'); return; }
+
+      const drifts = [];
+      const pm = parseMoneyMinor(prior), cm = parseMoneyMinor(inc);
+      if (pm && cm && pm.minor !== cm.minor) {
+        drifts.push({ field: 'Price / Fee', agreed: pm.raw, incoming: cm.raw });
+      }
+      const pr = parseRev(prior), cr = parseRev(inc);
+      if (cr === 'unlimited' && pr !== 'unlimited') {
+        drifts.push({ field: 'Revisions', agreed: pr ? `${pr} rounds` : 'Limited', incoming: 'Unlimited revisions' });
+      } else if (pr && cr && pr !== cr) {
+        drifts.push({ field: 'Revisions', agreed: `${pr} rounds`, incoming: `${cr} rounds` });
+      }
+      const pn = parseNet(prior), cn = parseNet(inc);
+      if (cn !== null && ((pn !== null && cn > pn) || (pn === null && cn >= 45))) {
+        drifts.push({ field: 'Payment Terms', agreed: pn ? `Net-${pn}` : 'Faster terms', incoming: `Net-${cn}` });
+      }
+      if (hasAffirmativeMatch(inc, /\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b/) && !hasAffirmativeMatch(prior, /\bperpetu(?:al|ity|ally)\b|\birrevocable\b|\bforever\b/)) {
+        drifts.push({ field: 'Usage Rights', agreed: 'Time-limited', incoming: 'Perpetual / irrevocable' });
+      }
+      const ipRx = /\b(?:assigns?|transfers?|swaps?)\b[^.\n]{0,28}\b(?:all\s+)?(?:ip|intellectual\s+property)\b|\bpre-?existing\s+(?:tools?|code|ip|materials?)\b|\bwork[\s-]made[\s-]for[\s-]hire\b/;
+      if (hasAffirmativeMatch(inc, ipRx) && !hasAffirmativeMatch(prior, ipRx)) {
+        drifts.push({ field: 'IP Ownership', agreed: 'Deliverables only', incoming: 'All IP / pre-existing tools' });
+      }
+
+      if (drifts.length === 0) {
+        out.innerHTML = `<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-medium">✓ No drift detected across price, revisions, payment terms, or usage rights.</div>`;
+      } else {
+        const cleanTerm = s => String(s || '').replace(/[.,;]+$/, '');
+        const replyLines = [
+          'Hi — thanks for sending over the draft.',
+          '',
+          'Quick note before I sign: I spotted a couple of small mismatches compared to what we agreed earlier:',
+          ...drifts.map(d => `- ${d.field}: we agreed on ${cleanTerm(d.agreed)}, while the draft lists ${cleanTerm(d.incoming)}.`),
+          '',
+          "Could we update these lines to match what we discussed? Once updated, I'll sign and get started right away.",
+          '',
+          'Thanks!'
+        ].join('\n');
+        window.__lastPushbackReply = replyLines;
+        window.__lastDriftFields = drifts.map(d => d.field);
+        out.innerHTML = drifts.map(d => `
+          <div class="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200 text-xs flex flex-wrap items-center justify-between gap-2">
+            <strong class="text-rose-800">${escHtml(d.field)} Drift</strong>
+            <span class="text-inkMuted">Agreed: <strong class="text-ink">${escHtml(d.agreed)}</strong> &rarr; Contract: <strong class="text-rose-700">${escHtml(d.incoming)}</strong></span>
+          </div>`).join('') + `
+          <div class="mt-3 p-4 rounded-xl bg-linen border border-ink/[0.1] text-xs space-y-2.5">
+            <div class="flex items-center justify-between gap-2">
+              <strong class="text-ink">Calm Push-Back Reply Draft</strong>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="copyShareableSummary()" class="px-3 py-1 rounded-full bg-white border border-ink/[0.15] text-ink text-[11px] font-medium hover:bg-ink/[0.05] transition">Copy Share Summary</button>
+                <button type="button" onclick="copyPushbackReply()" class="px-3 py-1 rounded-full bg-ink text-white text-[11px] font-medium hover:bg-ink/90 transition">Copy Reply</button>
+              </div>
+            </div>
+            <pre class="whitespace-pre-wrap font-sans text-inkMuted leading-relaxed text-xs">${escHtml(replyLines)}</pre>
+          </div>
+        `;
+      }
+      out.classList.remove('hidden');
+      showToast(drifts.length ? `Found ${drifts.length} agreement drift(s)` : 'Agreements match');
+    }
+
+    document.getElementById('btn-run-diff').addEventListener('click', runAgreementDiff);
+    document.getElementById('btn-diff-example').addEventListener('click', () => {
+      document.getElementById('diff-prior').value = 'Agreed on Tuesday call: $5,000 fee, 2 revision rounds, Net-15 payment, 60-day usage.';
+      document.getElementById('diff-incoming').value = 'SOW Draft: Total fee $4,500, unlimited revisions until satisfied, Net-90 payout, perpetual worldwide rights.';
+      runAgreementDiff();
+    });
+
+    runStepLoop();
+  </script>
+</body>
+</html>

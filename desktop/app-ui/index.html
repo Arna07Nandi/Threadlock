@@ -1,0 +1,1408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Threadlock</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --hud-alpha: 0.94;
+      --linen: rgba(249, 247, 242, var(--hud-alpha));
+      --paper: rgba(255, 254, 251, 0.78);
+      --stone: #F1EFE8;
+      --stone-hover: #E9E6DD;
+      --ink: #34322E;
+      --muted: #76726A;
+      --light: #9A958C;
+      --accent: #4A6B5D;
+      --accent-hover: #3F5D50;
+      --accent-soft: rgba(74, 107, 93, 0.10);
+      --border: rgba(118, 114, 106, 0.11);
+      --border-strong: rgba(118, 114, 106, 0.19);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+    .shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--linen);
+      backdrop-filter: blur(30px) saturate(135%);
+      -webkit-backdrop-filter: blur(30px) saturate(135%);
+      border: 1px solid var(--border-strong);
+      border-radius: 26px;
+      box-shadow: 0 24px 64px rgba(58, 52, 44, 0.11), 0 2px 10px rgba(58, 52, 44, 0.04), 0 1px 0 rgba(255, 255, 255, 0.85) inset;
+      overflow: hidden;
+    }
+    /* Whole-Window Drag & Drop Overlay */
+    .drop-overlay {
+      position: absolute;
+      inset: 12px;
+      z-index: 50;
+      border-radius: 20px;
+      border: 1.5px dashed rgba(74, 107, 93, 0.45);
+      background: rgba(249, 247, 242, 0.96);
+      display: none;
+      place-items: center;
+      text-align: center;
+      pointer-events: none;
+    }
+    .drop-overlay.visible { display: grid; }
+    .drop-overlay h2 {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 28px;
+      font-weight: 400;
+      color: var(--ink);
+    }
+    /* Calm Top Control Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 254, 251, 0.50);
+    }
+    .drag-zone {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex: 1;
+      min-width: 0;
+      cursor: grab;
+    }
+    .drag-zone:active { cursor: grabbing; }
+    .logo-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, #547768, #3F5D50);
+      color: #FAF9F6;
+      display: grid;
+      place-items: center;
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 15px;
+      box-shadow: 0 2px 6px rgba(63, 93, 80, 0.18);
+      flex-shrink: 0;
+    }
+    .brand-name { font-size: 13.5px; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+    .stealth-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 500;
+      color: #466658;
+      background: rgba(74, 107, 93, 0.08);
+      border: 1px solid rgba(74, 107, 93, 0.14);
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .stealth-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: #4E8B6E;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .opacity-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .opacity-wrap input[type="range"] {
+      width: 54px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 4px;
+    }
+    .pill-btn {
+      border: 1px solid var(--border);
+      background: var(--paper);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+    }
+    .pill-btn:hover { background: #FFFFFF; border-color: var(--border-strong); }
+    .pill-btn.live-on {
+      background: #EAF4EE;
+      border-color: rgba(74, 107, 93, 0.30);
+      color: #365748;
+    }
+    /* Soft Floating Tab Bar */
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(244, 241, 234, 0.45);
+    }
+    .tab-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .tab-btn:hover { color: var(--ink); background: rgba(118, 114, 106, 0.07); }
+    .tab-btn.active {
+      color: var(--ink);
+      background: #FFFFFF;
+      border-color: var(--border);
+      box-shadow: 0 2px 8px rgba(58, 52, 44, 0.06);
+    }
+    .kbd-hint {
+      margin-left: auto;
+      font-size: 10.5px;
+      color: var(--light);
+    }
+    /* Main Calm Canvas */
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 15px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      user-select: text;
+    }
+    main::-webkit-scrollbar { width: 5px; }
+    main::-webkit-scrollbar-thumb { background: rgba(118, 114, 106, 0.16); border-radius: 99px; }
+    .panel { display: none; flex-direction: column; gap: 12px; }
+    .panel.active { display: flex; }
+    .serif-title {
+      font-family: "Instrument Serif", Georgia, serif;
+      font-size: 22px;
+      font-weight: 400;
+      line-height: 1.18;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+    .card {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 15px 16px;
+      box-shadow: 0 4px 18px rgba(58, 52, 44, 0.035);
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--stone);
+      color: #48453F;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .chip:hover { background: var(--stone-hover); border-color: var(--border-strong); color: var(--ink); }
+    textarea, input[type="text"], input[type="number"], input[type="password"], select {
+      width: 100%;
+      background: #F8F6F1;
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 10px 13px;
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--ink);
+      outline: none;
+      resize: none;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+    }
+    textarea:focus, input:focus, select:focus {
+      border-color: rgba(74, 107, 93, 0.45);
+      background: #FFFFFF;
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    textarea::placeholder, input::placeholder { color: var(--light); }
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 9px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 11px;
+    }
+    .btn {
+      border: none;
+      background: var(--accent);
+      color: #FAF9F6;
+      border-radius: 999px;
+      padding: 7px 16px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(74, 107, 93, 0.18);
+      transition: background 0.18s ease, transform 0.12s ease;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-soft {
+      border: 1px solid var(--border);
+      background: var(--stone);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .btn-soft:hover { background: var(--stone-hover); border-color: var(--border-strong); }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .tag-green { background: #EAF4EE; color: #355E4B; border: 1px solid rgba(74, 107, 93, 0.22); }
+    .tag-amber { background: #FCF4E4; color: #8A5A24; border: 1px solid rgba(180, 128, 56, 0.22); }
+    .tag-red   { background: #FBECEB; color: #9C423B; border: 1px solid rgba(176, 86, 78, 0.22); }
+    .out { font-size: 12.5px; line-height: 1.58; color: var(--ink); }
+    .muted { font-size: 11px; color: var(--muted); }
+    .consent-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .consent-row input { width: auto; accent-color: var(--accent); }
+    .compact-mode .tabs,
+    .compact-mode .hide-compact { display: none !important; }
+    .num { font-variant-numeric: tabular-nums; }
+    .tone-bar { display: inline-flex; background: var(--stone); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px; }
+    .tone-btn { border: none; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 500; padding: 3px 9px; border-radius: 999px; cursor: pointer; transition: all 0.15s; }
+    .tone-btn.active { background: #FFFFFF; color: var(--ink); box-shadow: 0 1px 4px rgba(58, 52, 44, 0.08); }
+    .engine-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 500; padding: 4px 10px; border-radius: 999px; background: rgba(74, 107, 93, 0.08); color: #3D5B4E; border: 1px solid rgba(74, 107, 93, 0.16); cursor: pointer; transition: background 0.16s; }
+    .engine-pill:hover { background: rgba(74, 107, 93, 0.14); }
+    .engine-dot { width: 6px; height: 6px; border-radius: 50%; background: #4E8B6E; }
+    .review-gate { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding: 9px 13px; border-radius: 14px; background: #F6F4EE; border: 1px solid var(--border); font-size: 11.5px; }
+    .provider-row { display: flex; gap: 7px; align-items: center; }
+    .field-label { font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .client-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .footer-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 18px; border-top: 1px solid var(--border);
+      background: rgba(255, 254, 251, 0.50); font-size: 10.5px; color: var(--light);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell" id="hud-shell">
+    <div class="drop-overlay" id="drop-overlay">
+      <div>
+        <h2>Drop contract to scan for drift</h2>
+        <p class="muted" style="margin-top:4px;">Supports .pdf, .docx, .txt, and .md</p>
+      </div>
+    </div>
+
+    <!-- Calm Top Floating Bar -->
+    <div class="topbar">
+      <div class="drag-zone" data-tauri-drag-region>
+        <div class="logo-mark" data-tauri-drag-region>T</div>
+        <span class="brand-name" data-tauri-drag-region>Threadlock</span>
+        <span class="stealth-pill" data-tauri-drag-region>
+          <span class="stealth-dot"></span>Private on Share
+        </span>
+      </div>
+      <div class="controls">
+        <button class="pill-btn" id="btn-clipboard" title="Read copied contract clause or message">Check Clipboard</button>
+        <button class="pill-btn" id="btn-listen" title="Hands-free call listening">Listen</button>
+        <div class="opacity-wrap" title="Adjust glass transparency">
+          <span>Glass</span>
+          <input id="opacity-slider" type="range" min="45" max="100" value="94" />
+          <span id="opacity-val">94%</span>
+        </div>
+        <button class="pill-btn" id="btn-compact" title="Compact floating bar">Compact</button>
+        <button class="pill-btn" id="btn-hide" title="Hide to tray">×</button>
+      </div>
+    </div>
+
+    <!-- Navigation -->
+    <div class="tabs" id="nav-tabs">
+      <button class="tab-btn active" data-tab="whisper">Live Quiet Assist</button>
+      <button class="tab-btn" data-tab="drift">Agreement Drift</button>
+      <button class="tab-btn" data-tab="promises">Morning Queue</button>
+      <button class="tab-btn" data-tab="connect">AI Models &amp; Payout</button>
+      <span class="kbd-hint">Drop any .pdf / .docx anywhere · Ctrl+Shift+Space</span>
+    </div>
+
+    <main>
+      <!-- TAB 1: LIVE QUIET ASSIST -->
+      <section id="tab-whisper" class="panel active">
+        <div class="card">
+          <div class="row hide-compact" style="margin-top:0;margin-bottom:8px;">
+            <span class="serif-title">What just came up on the call?</span>
+            <div style="display:flex;align-items:center;gap:7px;">
+              <button class="engine-pill" id="btn-engine-badge" title="Switch free AI model or BYOK key"><span class="engine-dot"></span><span id="engine-badge-text">Threadlock Free</span></button>
+              <span class="muted">Ctrl+Enter</span>
+            </div>
+          </div>
+          <div class="chips" id="quick-chips">
+            <button class="chip" data-prompt="Client is hesitating on our proposal price. What should I say calmly to hold value?">Hold my rate</button>
+            <button class="chip" data-prompt="Client asked for a 15% discount on our $5,000 retainer.">Counter 15% discount</button>
+            <button class="chip" data-prompt="Client wants Net-60 payment terms instead of Net-15.">Defend Net-15</button>
+            <button class="chip" data-prompt="Client wants perpetual rights and all pre-existing IP included.">Protect my IP</button>
+          </div>
+          <textarea id="call-input" rows="2" placeholder="Paste a client message, click Check Clipboard, or type what they just asked..."></textarea>
+          <div class="row">
+            <label class="consent-row hide-compact">
+              <input id="consent-check" type="checkbox" />
+              <span id="listen-status">Participant consent confirmed for Live Listen</span>
+            </label>
+            <button class="btn" id="btn-whisper">Get Quiet Reply</button>
+          </div>
+        </div>
+        <div id="whisper-out" class="card" style="display:none;"></div>
+      </section>
+
+      <!-- TAB 2: AGREEMENT DRIFT -->
+      <section id="tab-drift" class="panel">
+        <div class="card">
+          <div class="row" style="margin-top:0;margin-bottom:8px;">
+            <span class="serif-title">Compare agreed vs. incoming SOW</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-soft" id="btn-sample-sow">Try Sample Trap</button>
+              <label for="d-file" class="btn-soft" style="cursor:pointer;">Upload .pdf / .docx</label>
+              <input id="d-file" type="file" accept=".txt,.md,.docx,.pdf" style="display:none;" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <textarea id="d-prior" rows="3" placeholder="What you agreed (e.g. $5,000, 2 revisions, Net-15)"></textarea>
+            <textarea id="d-inc" rows="3" placeholder="What arrived in contract (or drop a .pdf / .docx anywhere)"></textarea>
+          </div>
+          <div class="row">
+            <span class="muted">Catches Fee, Revisions, Net-days, Usage &amp; IP drift</span>
+            <button class="btn" id="btn-diff">Compare Agreements</button>
+          </div>
+        </div>
+        <div id="diff-out" class="card" style="display:none;"></div>
+      </section>
+
+      <!-- TAB 3: MORNING QUEUE (BOND 3-BUCKET) -->
+      <section id="tab-promises" class="panel">
+        <div class="card">
+          <div class="row" style="margin-top:0;gap:6px;">
+            <input id="note-client" type="text" placeholder="Client (e.g. Acme)" style="width:140px;flex:none;" />
+            <input id="note-in" type="text" placeholder="Promise or follow-up (e.g. Send revised SOW by Friday)" />
+            <button class="btn" id="btn-add-note" style="flex-shrink:0;">Save</button>
+          </div>
+          <div class="row">
+            <div id="bucket-tabs" style="display:flex;gap:6px;">
+              <button class="btn" data-bucket="active" style="padding:4px 11px;font-size:11px;">Active (<span id="cnt-active">0</span>)</button>
+              <button class="btn-soft" data-bucket="waiting" style="padding:4px 11px;font-size:11px;">Waiting (<span id="cnt-waiting">0</span>)</button>
+              <button class="btn-soft" data-bucket="done" style="padding:4px 11px;font-size:11px;">Done (<span id="cnt-done">0</span>)</button>
+            </div>
+            <input id="precall-filter" type="text" placeholder="Pre-call client search..." style="width:190px;padding:5px 10px;font-size:11px;" />
+          </div>
+        </div>
+        <div class="client-pills" id="client-pills"></div>
+        <div id="brief-list" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </section>
+
+      <!-- TAB 4: FREE AI MODELS, BYOK & PAYOUT MATH -->
+      <section id="tab-connect" class="panel">
+        <div class="card" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
+          <div class="row" style="margin-top:0;">
+            <div>
+              <span class="serif-title" style="font-size:16px;">AI Engine &amp; Free Models (BYOK)</span>
+              <div class="muted">Keys stay 100% local on your device. Never sent to Threadlock servers.</div>
+            </div>
+            <button class="btn-soft" id="btn-test-ai">Test Engine</button>
+          </div>
+          <div class="grid-2">
+            <div>
+              <div class="field-label">Provider</div>
+              <select id="ai-provider">
+                <option value="threadlock_free">Threadlock Cloud (Free · Zero Setup)</option>
+                <option value="gemini">Google Gemini (Free Tier · BYOK)</option>
+                <option value="groq">Groq (Free Tier · Ultra-Fast BYOK)</option>
+                <option value="openrouter">OpenRouter (Free Models · BYOK)</option>
+                <option value="ollama">Local Ollama (100% Offline · $0)</option>
+              </select>
+            </div>
+            <div>
+              <div class="field-label">Model</div>
+              <select id="ai-model"></select>
+            </div>
+          </div>
+          <div id="ai-key-wrap" style="display:none;">
+            <div class="row" style="margin-top:0;margin-bottom:3px;">
+              <span class="field-label" id="ai-key-label" style="margin-bottom:0;">API Key (Stored Locally)</span>
+              <button class="btn-soft" id="btn-get-key" style="padding:2px 8px;font-size:10.5px;">Get Free Key &#8599;</button>
+            </div>
+            <div class="provider-row">
+              <input id="ai-key" type="password" placeholder="Paste your free API key..." />
+              <button class="btn" id="btn-save-ai" style="flex-shrink:0;padding:6px 12px;">Save</button>
+            </div>
+          </div>
+          <div id="ai-ollama-wrap" style="display:none;">
+            <div class="field-label">Local Ollama Endpoint</div>
+            <div class="provider-row">
+              <input id="ai-ollama-url" type="text" value="http://localhost:11434" placeholder="http://localhost:11434" />
+              <button class="btn" id="btn-save-ollama" style="flex-shrink:0;padding:6px 12px;">Save</button>
+            </div>
+          </div>
+          <div class="row" style="margin-top:0;">
+            <div id="ai-test-status" class="muted">Using Threadlock Free Cloud (automatic offline guard fallback).</div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12.5px;font-weight:600;">True Net Payout Check</div>
+            <div class="row" style="margin-top:0;">
+              <input id="amt-in" type="number" placeholder="Deal amount..." />
+              <select id="curr-in" style="width:94px;flex:none;">
+                <option value="USD">USD $</option>
+                <option value="INR">INR ₹</option>
+                <option value="EUR">EUR €</option>
+              </select>
+            </div>
+            <div id="payout-out" class="out">Enter an amount to see exact take-home &amp; tax split.</div>
+          </div>
+          <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="row" style="margin-top:0;">
+              <div style="font-size:12.5px;font-weight:600;">Cloud &amp; Integrations</div>
+              <button class="btn-soft" id="btn-check-cloud" style="padding:3px 9px;font-size:10.5px;">Refresh</button>
+            </div>
+            <div id="cloud-status" class="muted">Checking cloud status...</div>
+            <div id="oauth-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <div class="footer-bar hide-compact">
+      <span id="footer-hint">Drop any .pdf / .docx anywhere · Ctrl+G Ghost Mode · Ctrl+Shift+Space Hide</span>
+      <span class="num" id="footer-saved">Margin Shield Ready</span>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'https://threadlock-eight.vercel.app';
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+    function switchTab(tabName) {
+      document.querySelectorAll('#nav-tabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+      document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + tabName));
+      if (tabName === 'connect') checkCloud();
+    }
+
+    // 1. Live Glass Opacity Slider (45% - 100%, text stays razor-sharp)
+    const slider = document.getElementById('opacity-slider');
+    const opVal = document.getElementById('opacity-val');
+    const shell = document.getElementById('hud-shell');
+    function applyOpacity(pct) {
+      const v = Math.max(45, Math.min(100, Number(pct) || 94));
+      slider.value = v;
+      opVal.textContent = v + '%';
+      const bgAlpha = (0.38 + (v - 45) * (0.60 / 55)).toFixed(2);
+      document.documentElement.style.setProperty('--hud-alpha', bgAlpha);
+      localStorage.setItem('threadlock_opacity', String(v));
+    }
+    applyOpacity(localStorage.getItem('threadlock_opacity') || 94);
+    slider.addEventListener('input', () => applyOpacity(slider.value));
+
+    // 2. Compact Floating Bar + Hide to Tray
+    let isCompact = false;
+    document.getElementById('btn-compact').addEventListener('click', async () => {
+      isCompact = !isCompact;
+      shell.classList.toggle('compact-mode', isCompact);
+      document.getElementById('btn-compact').textContent = isCompact ? 'Expand' : 'Compact';
+      if (isCompact) switchTab('whisper');
+      try {
+        const T = window.__TAURI__;
+        const win = T && T.window && T.window.getCurrentWindow && T.window.getCurrentWindow();
+        if (win) {
+          const LS = (T.dpi && T.dpi.LogicalSize) || (T.window && T.window.LogicalSize);
+          const sz = LS ? new LS(680, isCompact ? 205 : 475) : { type: 'Logical', width: 680, height: isCompact ? 205 : 475 };
+          await win.setSize(sz);
+        }
+      } catch {}
+    });
+
+    document.getElementById('btn-hide').addEventListener('click', async () => {
+      try {
+        const T = window.__TAURI__;
+        const win = T && T.window && T.window.getCurrentWindow && T.window.getCurrentWindow();
+        if (win) { await win.hide(); return; }
+      } catch {}
+    });
+
+    // 3. One-Click Clipboard Auto-Sense (Zero Copy-Paste Friction)
+    document.getElementById('btn-clipboard').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-clipboard');
+      try {
+        const txt = (await navigator.clipboard.readText()).trim();
+        if (!txt) { btn.textContent = 'Clipboard Empty'; setTimeout(() => btn.textContent = 'Check Clipboard', 1600); return; }
+        // Auto-route: long contract/SOW text goes to Drift; short buyer question goes to Live Assist
+        if (txt.length > 180 || /\b(agreement|section|clause|statement of work|sow|work made for hire|net[\s-]?\d{2})\b/i.test(txt)) {
+          switchTab('drift');
+          document.getElementById('d-inc').value = txt;
+          if (document.getElementById('d-prior').value.trim()) runDiff();
+        } else {
+          switchTab('whisper');
+          document.getElementById('call-input').value = txt;
+          runWhisper();
+        }
+        btn.textContent = 'Loaded!';
+        setTimeout(() => btn.textContent = 'Check Clipboard', 1400);
+      } catch {
+        btn.textContent = 'Paste with Ctrl+V';
+        setTimeout(() => btn.textContent = 'Check Clipboard', 1800);
+      }
+    });
+
+    // 4. Whole-Window Drag & Drop for .pdf / .docx / .txt
+    const dropOverlay = document.getElementById('drop-overlay');
+    let dragDepth = 0;
+    window.addEventListener('dragenter', (e) => {
+      e.preventDefault();
+      dragDepth++;
+      dropOverlay.classList.add('visible');
+    });
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropOverlay.classList.remove('visible');
+    });
+    window.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropOverlay.classList.remove('visible');
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) {
+        switchTab('drift');
+        await processContractFile(file);
+      }
+    });
+
+    // 5. Navigation + Quick Chips + Ctrl+Enter
+    document.querySelectorAll('#nav-tabs .tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+    document.querySelectorAll('#quick-chips .chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.getElementById('call-input').value = chip.dataset.prompt;
+        runWhisper();
+      });
+    });
+    document.getElementById('call-input').addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runWhisper();
+      }
+    });
+
+    // 6. Hands-Free Live Listen (Consent-Gated)
+    let recognition = null;
+    let isListening = false;
+    let lastAutoTriggerAt = 0;
+    const TRIGGER_RX = /\b(discount|net\s*45|net\s*60|net\s*90|unlimited|perpetu\w*|all\s+ip|work\s+made\s+for\s+hire|revisions?|budget|deadline)\b/i;
+
+    function stopListening(msg) {
+      isListening = false;
+      if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+      const b = document.getElementById('btn-listen');
+      b.textContent = 'Listen';
+      b.classList.remove('live-on');
+      if (msg) document.getElementById('listen-status').textContent = msg;
+    }
+
+    document.getElementById('btn-listen').addEventListener('click', () => {
+      if (isListening) { stopListening('Live Listen stopped'); return; }
+      if (!document.getElementById('consent-check').checked) {
+        switchTab('whisper');
+        document.getElementById('listen-status').textContent = 'Confirm participant consent checkbox first';
+        return;
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        document.getElementById('listen-status').textContent = 'Mic transcription unavailable in this WebView — type or use chips';
+        return;
+      }
+      recognition = new SR();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+      isListening = true;
+      const b = document.getElementById('btn-listen');
+      b.textContent = 'Listening ●';
+      b.classList.add('live-on');
+      document.getElementById('listen-status').textContent = 'Listening live — auto-whispers on deal triggers';
+
+      recognition.onresult = (event) => {
+        let transcript = '';
+        for (let i = Math.max(0, event.results.length - 3); i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript + ' ';
+        }
+        const clean = transcript.trim();
+        if (!clean) return;
+        document.getElementById('call-input').value = clean;
+        const now = Date.now();
+        if (TRIGGER_RX.test(clean) && now - lastAutoTriggerAt > 4500) {
+          lastAutoTriggerAt = now;
+          runWhisper();
+        }
+      };
+      recognition.onerror = (e) => stopListening('Mic error: ' + (e.error || 'permission denied'));
+      recognition.onend = () => { if (isListening) { try { recognition.start(); } catch { stopListening('Listening ended'); } } };
+      try { recognition.start(); } catch { stopListening('Could not start mic'); }
+    });
+
+    // 7. Free AI Models + BYOK Router (Threadlock Cloud, Gemini Free, Groq Free, OpenRouter Free, Local Ollama)
+    const AI_PRESETS = {
+      threadlock_free: {
+        name: 'Threadlock Free',
+        keyUrl: '',
+        keyLabel: '',
+        models: [
+          { id: 'threadlock-cloud-free', label: 'Threadlock Hosted Free (Zero Setup)' }
+        ]
+      },
+      gemini: {
+        name: 'Gemini Free',
+        keyUrl: 'https://aistudio.google.com/apikey',
+        keyLabel: 'Google AI Studio Free Key',
+        models: [
+          { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Free Tier · Best)' },
+          { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra-Fast)' },
+          { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (Free Tier)' }
+        ]
+      },
+      groq: {
+        name: 'Groq Free',
+        keyUrl: 'https://console.groq.com/keys',
+        keyLabel: 'Groq Console Free Key',
+        models: [
+          { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Free)' },
+          { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (300+ tok/s)' },
+          { id: 'gemma2-9b-it', label: 'Gemma 2 9B IT (Free)' }
+        ]
+      },
+      openrouter: {
+        name: 'OpenRouter Free',
+        keyUrl: 'https://openrouter.ai/keys',
+        keyLabel: 'OpenRouter Free API Key',
+        models: [
+          { id: 'openrouter/free', label: 'Auto Best Free Model (openrouter/free)' },
+          { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Llama 3.3 70B Instruct (:free)' },
+          { id: 'google/gemma-3-27b-it:free', label: 'Gemma 3 27B IT (:free)' },
+          { id: 'deepseek/deepseek-r1-0528:free', label: 'DeepSeek R1 (:free)' },
+          { id: 'qwen/qwen3-32b:free', label: 'Qwen 3 32B (:free)' }
+        ]
+      },
+      ollama: {
+        name: 'Ollama Local',
+        keyUrl: 'https://ollama.com/download',
+        keyLabel: 'Local Endpoint',
+        models: [
+          { id: 'llama3.2', label: 'Llama 3.2 (Local · Offline)' },
+          { id: 'qwen2.5:7b', label: 'Qwen 2.5 7B (Local · Offline)' },
+          { id: 'gemma3:4b', label: 'Gemma 3 4B (Local · Offline)' },
+          { id: 'mistral', label: 'Mistral 7B (Local · Offline)' }
+        ]
+      }
+    };
+
+    function loadAIConfig() {
+      try {
+        return JSON.parse(localStorage.getItem('threadlock_ai_v15') || 'null') || {
+          provider: 'threadlock_free',
+          model: 'threadlock-cloud-free',
+          keys: {},
+          ollamaUrl: 'http://localhost:11434'
+        };
+      } catch {
+        return { provider: 'threadlock_free', model: 'threadlock-cloud-free', keys: {}, ollamaUrl: 'http://localhost:11434' };
+      }
+    }
+    function saveAIConfig(cfg) {
+      localStorage.setItem('threadlock_ai_v15', JSON.stringify(cfg));
+      updateEngineBadge(cfg);
+    }
+    function updateEngineBadge(cfg) {
+      const preset = AI_PRESETS[cfg.provider] || AI_PRESETS.threadlock_free;
+      const badgeEl = document.getElementById('engine-badge-text');
+      if (badgeEl) {
+        const shortModel = cfg.provider === 'threadlock_free' ? 'Threadlock Free' : `${preset.name} · ${cfg.model.split('/').pop().replace(':free','')}`;
+        badgeEl.textContent = shortModel.length > 26 ? shortModel.slice(0, 25) + '…' : shortModel;
+      }
+    }
+    function renderAIConfigUI() {
+      const cfg = loadAIConfig();
+      const provEl = document.getElementById('ai-provider');
+      const modEl = document.getElementById('ai-model');
+      const keyWrap = document.getElementById('ai-key-wrap');
+      const ollamaWrap = document.getElementById('ai-ollama-wrap');
+      const keyIn = document.getElementById('ai-key');
+      const keyLbl = document.getElementById('ai-key-label');
+      const ollamaIn = document.getElementById('ai-ollama-url');
+      provEl.value = cfg.provider;
+      const preset = AI_PRESETS[cfg.provider] || AI_PRESETS.threadlock_free;
+      modEl.innerHTML = preset.models.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+      if (preset.models.some(m => m.id === cfg.model)) modEl.value = cfg.model;
+      else { cfg.model = preset.models[0].id; modEl.value = cfg.model; saveAIConfig(cfg); }
+      keyWrap.style.display = (cfg.provider === 'gemini' || cfg.provider === 'groq' || cfg.provider === 'openrouter') ? 'block' : 'none';
+      ollamaWrap.style.display = cfg.provider === 'ollama' ? 'block' : 'none';
+      if (keyLbl) keyLbl.textContent = preset.keyLabel + ' (Stored Locally)';
+      if (keyIn) keyIn.value = (cfg.keys && cfg.keys[cfg.provider]) || '';
+      if (ollamaIn) ollamaIn.value = cfg.ollamaUrl || 'http://localhost:11434';
+      updateEngineBadge(cfg);
+    }
+    document.getElementById('ai-provider').addEventListener('change', (e) => {
+      const cfg = loadAIConfig();
+      cfg.provider = e.target.value;
+      cfg.model = (AI_PRESETS[cfg.provider] || AI_PRESETS.threadlock_free).models[0].id;
+      saveAIConfig(cfg);
+      renderAIConfigUI();
+      document.getElementById('ai-test-status').textContent = 'Switched provider. Click Test Engine to verify.';
+    });
+    document.getElementById('ai-model').addEventListener('change', (e) => {
+      const cfg = loadAIConfig();
+      cfg.model = e.target.value;
+      saveAIConfig(cfg);
+    });
+    document.getElementById('btn-save-ai').addEventListener('click', () => {
+      const cfg = loadAIConfig();
+      cfg.keys = cfg.keys || {};
+      cfg.keys[cfg.provider] = document.getElementById('ai-key').value.trim();
+      saveAIConfig(cfg);
+      document.getElementById('ai-test-status').innerHTML = '<span class="tag tag-green">Saved Locally</span> Key stored only on this device.';
+    });
+    document.getElementById('btn-save-ollama').addEventListener('click', () => {
+      const cfg = loadAIConfig();
+      cfg.ollamaUrl = (document.getElementById('ai-ollama-url').value.trim() || 'http://localhost:11434').replace(/\/+$/, '');
+      saveAIConfig(cfg);
+      document.getElementById('ai-test-status').innerHTML = '<span class="tag tag-green">Saved</span> Local Ollama endpoint updated.';
+    });
+    document.getElementById('btn-get-key').addEventListener('click', () => {
+      const cfg = loadAIConfig();
+      const preset = AI_PRESETS[cfg.provider];
+      if (preset && preset.keyUrl) openExternalUrl(preset.keyUrl);
+    });
+    document.getElementById('btn-engine-badge').addEventListener('click', () => switchTab('connect'));
+    renderAIConfigUI();
+
+    async function callActiveAI(systemPrompt, userPrompt) {
+      const cfg = loadAIConfig();
+      const key = (cfg.keys && cfg.keys[cfg.provider]) || '';
+      if (cfg.provider === 'gemini' && key) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(key)}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: 280 }
+          })
+        });
+        if (!res.ok) throw new Error('Gemini HTTP ' + res.status);
+        const d = await res.json();
+        const text = (((d.candidates || [])[0] || {}).content || {}).parts?.[0]?.text || '';
+        if (!text) throw new Error('Empty Gemini response');
+        return { answer: text.trim(), badge: `Gemini · ${cfg.model}`, source: 'byok_live' };
+      }
+      if (cfg.provider === 'groq' && key) {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+          body: JSON.stringify({
+            model: cfg.model,
+            temperature: 0.35,
+            max_tokens: 280,
+            messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }]
+          })
+        });
+        if (!res.ok) throw new Error('Groq HTTP ' + res.status);
+        const d = await res.json();
+        const text = d.choices?.[0]?.message?.content || '';
+        if (!text) throw new Error('Empty Groq response');
+        return { answer: text.trim(), badge: `Groq · ${cfg.model}`, source: 'byok_live' };
+      }
+      if (cfg.provider === 'openrouter' && key) {
+        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + key,
+            'HTTP-Referer': 'https://threadlock-eight.vercel.app',
+            'X-Title': 'Threadlock Desktop'
+          },
+          body: JSON.stringify({
+            model: cfg.model,
+            temperature: 0.35,
+            max_tokens: 280,
+            messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }]
+          })
+        });
+        if (!res.ok) throw new Error('OpenRouter HTTP ' + res.status);
+        const d = await res.json();
+        const text = d.choices?.[0]?.message?.content || '';
+        if (!text) throw new Error('Empty OpenRouter response');
+        return { answer: text.trim(), badge: `OpenRouter · ${cfg.model.split('/').pop()}`, source: 'byok_live' };
+      }
+      if (cfg.provider === 'ollama') {
+        const base = (cfg.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '');
+        const res = await fetch(base + '/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: cfg.model,
+            stream: false,
+            messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userPrompt }]
+          })
+        });
+        if (!res.ok) throw new Error('Ollama HTTP ' + res.status);
+        const d = await res.json();
+        const text = d.message?.content || '';
+        if (!text) throw new Error('Empty Ollama response');
+        return { answer: text.trim(), badge: `Ollama Local · ${cfg.model}`, source: 'local_ollama' };
+      }
+      const res = await fetch(API_BASE + '/api/v1/desktop/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: userPrompt, mode: 'whisper' })
+      });
+      if (!res.ok) throw new Error('Threadlock Cloud HTTP ' + res.status);
+      const d = await res.json();
+      const isLive = d.source === 'live_llm' || d.source === 'live_zdr_ai';
+      return {
+        headline: d.headline || '',
+        answer: d.answer || '',
+        proof: d.proof || '',
+        badge: isLive ? 'Threadlock Free AI' : 'Instant Guard',
+        source: isLive ? 'live_zdr_ai' : 'guard'
+      };
+    }
+
+    document.getElementById('btn-test-ai').addEventListener('click', async () => {
+      const st = document.getElementById('ai-test-status');
+      st.textContent = 'Testing active AI engine...';
+      const t0 = Date.now();
+      try {
+        const r = await callActiveAI('Reply in 5 words max confirming you are ready.', 'Status check');
+        const ms = Date.now() - t0;
+        st.innerHTML = `<span class="tag tag-green">Connected · ${ms}ms</span> ${esc(r.badge)}`;
+      } catch (e) {
+        st.innerHTML = `<span class="tag tag-amber">Fallback Active</span> ${esc(e.message)} — check key or Ollama.`;
+      }
+    });
+
+    let lastWhisperText = '';
+    async function runWhisper() {
+      const raw = document.getElementById('call-input').value.trim();
+      if (!raw) return;
+      const out = document.getElementById('whisper-out');
+      out.style.display = 'block';
+      out.innerHTML = `<div class="muted">Thinking quietly...</div>`;
+      const sysPrompt = 'You are Threadlock, a calm senior negotiation advisor for independent consultants. Give ONE concise, natural, high-trust sentence the consultant can say right now to protect their fee, payment terms, scope, or IP without sounding defensive. No filler, no quotes around the answer.';
+      try {
+        let d;
+        try {
+          d = await callActiveAI(sysPrompt, raw);
+        } catch {
+          const res = await fetch(API_BASE + '/api/v1/desktop/ask', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: raw, mode: 'whisper' })
+          });
+          if (!res.ok) throw new Error('Cloud fallback failed');
+          const cd = await res.json();
+          d = { headline: cd.headline || '', answer: cd.answer || '', proof: cd.proof || '', badge: 'Threadlock Cloud Fallback', source: cd.source };
+        }
+        const tagCls = (d.source === 'guard') ? 'tag-amber' : 'tag-green';
+        lastWhisperText = d.answer || '';
+        out.innerHTML = `<div class="row" style="margin-top:0;"><span class="tag ${tagCls}">${esc(d.badge)}</span><button class="btn-soft" id="btn-copy-whisper">Copy Line</button></div>`
+          + (d.headline ? `<div style="font-size:13px;font-weight:600;margin-top:7px;">${esc(d.headline)}</div>` : '')
+          + `<div class="out" style="margin-top:4px;">${esc(d.answer || '')}</div>`
+          + (d.proof ? `<div class="muted" style="margin-top:6px;">${esc(d.proof)}</div>` : '');
+        document.getElementById('btn-copy-whisper').addEventListener('click', () => {
+          if (navigator.clipboard) navigator.clipboard.writeText(lastWhisperText);
+          document.getElementById('btn-copy-whisper').textContent = 'Copied!';
+        });
+      } catch {
+        const t = raw.toLowerCase();
+        let tag = 'tag-green', label = 'Offline Guard', msg = 'Acknowledge their point, anchor on agreed deliverables, and lock a 48-hour next step.';
+        if (t.includes('perpetu') || t.includes('forever') || t.includes('all ip')) {
+          tag = 'tag-red'; label = 'IP / Usage Guard'; msg = 'Keep standard deliverable license; offer a 12-month buyout as a separate paid line item.';
+        } else if (t.includes('net 60') || t.includes('net 90') || t.includes('net-60') || t.includes('net-90')) {
+          tag = 'tag-amber'; label = 'Cash-Flow Guard'; msg = 'Propose 50% upfront deposit and 50% Net-15 on delivery to protect cash flow.';
+        } else if (t.includes('discount') || t.includes('%')) {
+          tag = 'tag-amber'; label = 'Margin Guard'; msg = 'Instead of cutting rate, trim one deliverable or trade a 5% discount for 100% upfront payment.';
+        }
+        lastWhisperText = msg;
+        out.innerHTML = `<span class="tag ${tag}">${label}</span><div class="out" style="margin-top:6px;">${esc(msg)}</div>`;
+      }
+    }
+    document.getElementById('btn-whisper').addEventListener('click', runWhisper);
+
+    // 8. Agreement Drift + Tone Switcher + AI Polish + Signed-Ready Memo + Smart Review Gate
+    let lastReply = '';
+    let lastDrifts = [];
+    let activeTone = 'warm';
+
+    function loadStats() {
+      try { return JSON.parse(localStorage.getItem('threadlock_stats_v1') || 'null') || { driftsCaught: 0, valueProtected: 0, reviewed: false }; }
+      catch { return { driftsCaught: 0, valueProtected: 0, reviewed: false }; }
+    }
+    function saveStats(st) {
+      localStorage.setItem('threadlock_stats_v1', JSON.stringify(st));
+      renderFooterStats(st);
+    }
+    function renderFooterStats(st) {
+      const el = document.getElementById('footer-saved');
+      if (!el) return;
+      if (st.driftsCaught > 0) {
+        const valTxt = st.valueProtected > 0 ? ` · ${st.valueProtected.toLocaleString()} flagged` : '';
+        el.textContent = `${st.driftsCaught} drift(s) caught${valTxt}`;
+      } else {
+        el.textContent = 'Margin Shield Ready';
+      }
+    }
+    renderFooterStats(loadStats());
+
+    function buildDriftMemo(drifts) {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const rows = drifts.map((d, i) => `${i + 1}. ${d.field}: Agreed "${String(d.agreed).replace(/[.,;]+$/,'')}" -> Draft "${String(d.incoming).replace(/[.,;]+$/,'')}"`);
+      return [
+        `AGREEMENT CONTINUITY MEMO (${dateStr})`,
+        `Status: ${drifts.length} clause mismatch(es) flagged before signature`,
+        '',
+        ...rows,
+        '',
+        'Action Requested: Align draft clauses to agreed call terms prior to execution.',
+        'Verified locally with Threadlock'
+      ].join('\n');
+    }
+
+    function buildReplyByTone(drifts, tone) {
+      const bullets = drifts.map(d => `- ${d.field}: we agreed on ${String(d.agreed).replace(/[.,;]+$/,'')}, while the draft lists ${String(d.incoming).replace(/[.,;]+$/,'')}.`);
+      if (tone === 'short') {
+        return ['Hi — quick catch before I sign:', ...bullets, '', 'Can we align these to our call notes? Ready to sign as soon as updated.'].join('\n');
+      }
+      if (tone === 'firm') {
+        return ['Hi — I reviewed the draft SOW and cannot sign with the following changes from our agreed scope:', '', ...bullets, '', 'Please revise these clauses to match our agreed terms so we can execute and kick off on schedule.'].join('\n');
+      }
+      return [
+        'Hi — thanks for sending over the draft.',
+        '',
+        'Quick note before I sign: I spotted a couple of small mismatches compared to what we agreed earlier:',
+        ...bullets,
+        '',
+        "Could we update these lines to match what we discussed? Once updated, I'll sign and get started right away.",
+        '',
+        'Thanks!'
+      ].join('\n');
+    }
+
+    function renderDiff(data) {
+      const out = document.getElementById('diff-out');
+      out.style.display = 'block';
+      const drifts = data.drifts || [];
+      lastDrifts = drifts;
+      if (!drifts.length) {
+        out.innerHTML = `<span class="tag tag-green">No Drift Detected</span><div class="out" style="margin-top:6px;">Fee, revisions, payment terms, usage rights, and IP match.</div>`;
+        return;
+      }
+      let deltaNote = '';
+      let deltaNum = 0;
+      const feeDrift = drifts.find(d => /price|fee/i.test(d.field));
+      if (feeDrift) {
+        const n1 = parseFloat(String(feeDrift.agreed).replace(/[^0-9.]/g, ''));
+        const n2 = parseFloat(String(feeDrift.incoming).replace(/[^0-9.]/g, ''));
+        if (!isNaN(n1) && !isNaN(n2) && n1 !== n2) {
+          deltaNum = Math.abs(n1 - n2);
+          deltaNote = ` · <strong class="num">${esc(deltaNum.toLocaleString())} at stake</strong>`;
+        }
+      }
+      const stats = loadStats();
+      stats.driftsCaught += drifts.length;
+      if (deltaNum > 0) stats.valueProtected += deltaNum;
+      saveStats(stats);
+
+      const showGate = !stats.reviewed && stats.driftsCaught >= 3;
+      const gateHtml = showGate
+        ? `<div class="review-gate" id="review-gate">
+            <span>Threadlock caught <strong>${stats.driftsCaught} drifts</strong> for you. Worth a quick Star?</span>
+            <div style="display:flex;gap:5px;flex-shrink:0;">
+              <button class="btn" id="btn-gate-star" style="padding:3px 9px;font-size:10.5px;">&#9733; Star</button>
+              <button class="btn-soft" id="btn-gate-fb" style="padding:3px 8px;font-size:10.5px;">Feedback</button>
+              <button class="btn-soft" id="btn-gate-x" style="padding:3px 7px;font-size:10.5px;">&times;</button>
+            </div>
+          </div>`
+        : '';
+
+      lastReply = buildReplyByTone(drifts, activeTone);
+      out.innerHTML = `<div class="row" style="margin-top:0;flex-wrap:wrap;gap:6px;">
+          <span class="tag tag-red">${drifts.length} Drift(s) Caught${deltaNote}</span>
+          <div style="display:flex;gap:5px;">
+            <button class="btn-soft" id="btn-copy-memo">Copy Memo</button>
+            <button class="btn-soft" id="btn-save-drift-q">+ Save to Queue</button>
+          </div>
+        </div>`
+        + drifts.map(d => `<div class="out" style="margin-top:6px;"><strong>${esc(d.field)}:</strong> ${esc(d.agreed)} &rarr; <strong style="color:#9C423B;">${esc(d.incoming)}</strong></div>`).join('')
+        + `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(29,29,31,0.09);">
+            <div class="row" style="margin-top:0;flex-wrap:wrap;gap:6px;">
+              <div class="tone-bar" id="tone-bar">
+                <button class="tone-btn ${activeTone==='warm'?'active':''}" data-tone="warm">Warm</button>
+                <button class="tone-btn ${activeTone==='firm'?'active':''}" data-tone="firm">Firm</button>
+                <button class="tone-btn ${activeTone==='short'?'active':''}" data-tone="short">Short</button>
+              </div>
+              <div style="display:flex;gap:5px;">
+                <button class="btn-soft" id="btn-ai-polish" title="Rewrite with your active AI model while keeping exact numbers">AI Polish</button>
+                <button class="btn-soft" id="btn-gmail-draft">Gmail Draft</button>
+                <button class="btn" id="btn-copy-reply" style="padding:4px 12px;font-size:11px;">Copy Reply</button>
+              </div>
+            </div>
+            <pre id="reply-pre" style="white-space:pre-wrap;font-family:inherit;font-size:11.5px;color:#52525B;margin-top:7px;line-height:1.5;">${esc(lastReply)}</pre>
+          </div>`
+        + gateHtml;
+
+      document.querySelectorAll('#tone-bar .tone-btn').forEach(btn => btn.addEventListener('click', () => {
+        activeTone = btn.dataset.tone;
+        lastReply = buildReplyByTone(lastDrifts, activeTone);
+        document.getElementById('reply-pre').textContent = lastReply;
+        document.querySelectorAll('#tone-bar .tone-btn').forEach(b => b.classList.toggle('active', b.dataset.tone === activeTone));
+      }));
+      document.getElementById('btn-ai-polish').addEventListener('click', async () => {
+        const btn = document.getElementById('btn-ai-polish');
+        btn.textContent = 'Polishing...';
+        try {
+          const r = await callActiveAI(
+            `Rewrite this client contract push-back email in a ${activeTone} tone. Keep every single number, dollar amount, Net-day term, revision count, and IP detail 100% verbatim. Output only the email body.`,
+            lastReply
+          );
+          if (r.answer) {
+            lastReply = r.answer;
+            document.getElementById('reply-pre').textContent = lastReply;
+            btn.textContent = 'Polished ✓';
+          }
+        } catch {
+          btn.textContent = 'AI Polish';
+        }
+      });
+      document.getElementById('btn-copy-memo').addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(buildDriftMemo(lastDrifts));
+        document.getElementById('btn-copy-memo').textContent = 'Memo Copied!';
+      });
+      document.getElementById('btn-copy-reply').addEventListener('click', () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(lastReply);
+        document.getElementById('btn-copy-reply').textContent = 'Copied!';
+      });
+      document.getElementById('btn-gmail-draft').addEventListener('click', () => {
+        const sub = encodeURIComponent('Quick note on the draft agreement before I sign');
+        const body = encodeURIComponent(lastReply);
+        openExternalUrl(`https://mail.google.com/mail/?view=cm&fs=1&su=${sub}&body=${body}`);
+      });
+      document.getElementById('btn-save-drift-q').addEventListener('click', () => {
+        const fields = lastDrifts.map(d => d.field).join(', ');
+        const all = loadPromises();
+        all.unshift({ id: String(Date.now()), client: 'SOW Review', text: 'Verify corrected contract clauses: ' + fields, status: 'waiting' });
+        savePromises(all);
+        renderBrief();
+        document.getElementById('btn-save-drift-q').textContent = 'Saved to Waiting ✓';
+      });
+      if (showGate) {
+        const dismissGate = () => {
+          const s = loadStats(); s.reviewed = true; saveStats(s);
+          const g = document.getElementById('review-gate'); if (g) g.remove();
+        };
+        document.getElementById('btn-gate-star').addEventListener('click', () => {
+          openExternalUrl('https://github.com/Arna07Nandi/Threadlock');
+          dismissGate();
+        });
+        document.getElementById('btn-gate-fb').addEventListener('click', () => {
+          openExternalUrl('https://github.com/Arna07Nandi/Threadlock/issues/new?title=Threadlock+v1.5.0+Feedback');
+          dismissGate();
+        });
+        document.getElementById('btn-gate-x').addEventListener('click', dismissGate);
+      }
+    }
+
+    async function runDiff() {
+      const prior = document.getElementById('d-prior').value.trim();
+      const inc = document.getElementById('d-inc').value.trim();
+      if (!prior || !inc) return;
+      const out = document.getElementById('diff-out');
+      out.style.display = 'block';
+      out.innerHTML = `<div class="muted">Comparing agreements...</div>`;
+      try {
+        const res = await fetch(API_BASE + '/api/v1/agreements/diff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prior_agreed: prior, incoming_contract: inc })
+        });
+        if (!res.ok) throw new Error('API error');
+        renderDiff(await res.json());
+      } catch {
+        const drifts = [];
+        const getNum = t => {
+          const m = t.match(/(?:[$₹€£]|\b(?:agreed|fee|price|quote|budget|total|retainer|rate)\b\s*[:=]?\s*)(\d[\d,]*(?:\.\d{1,2})?)/i);
+          return m ? m[1] : null;
+        };
+        const pNum = getNum(prior), cNum = getNum(inc);
+        if (pNum && cNum && pNum.replace(/,/g,'') !== cNum.replace(/,/g,'')) drifts.push({ field: 'Price / Fee', agreed: pNum, incoming: cNum });
+        if (/unlimited\s+(?:revisions?|edits?|rounds?)/i.test(inc) && !/unlimited\s+(?:revisions?|edits?|rounds?)/i.test(prior)) drifts.push({ field: 'Revisions', agreed: 'Limited', incoming: 'Unlimited revisions' });
+        const pn = (prior.match(/\bnet[\s-]?(\d{1,3})\b/i) || [])[1];
+        const cn = (inc.match(/\bnet[\s-]?(\d{1,3})\b/i) || [])[1];
+        if (cn && ((pn && Number(cn) > Number(pn)) || (!pn && Number(cn) >= 45))) drifts.push({ field: 'Payment Terms', agreed: pn ? `Net-${pn}` : 'Faster terms', incoming: `Net-${cn}` });
+        renderDiff({ drifts });
+      }
+    }
+
+    async function processContractFile(file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const box = document.getElementById('d-inc');
+      if (ext === 'txt' || ext === 'md' || ext === 'csv') {
+        box.value = (await file.text()).trim();
+      } else {
+        box.value = 'Extracting ' + file.name + '...';
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          let bin = '';
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          const r = await fetch(API_BASE + '/api/v1/agreements/extract-text', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, content_base64: btoa(bin) })
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.detail || 'Could not extract file');
+          box.value = d.text || '';
+        } catch (e) {
+          box.value = '[Could not extract file: ' + (e.message || 'check internet connection') + ']';
+        }
+      }
+      if (document.getElementById('d-prior').value.trim()) runDiff();
+    }
+
+    document.getElementById('btn-diff').addEventListener('click', runDiff);
+    document.getElementById('btn-sample-sow').addEventListener('click', () => {
+      document.getElementById('d-prior').value = 'Agreed $5,000 fixed fee, 2 revision rounds, Net-15 payment, standard deliverable license.';
+      document.getElementById('d-inc').value = 'Total Fee $4,500 with unlimited revisions, Net-60 payment terms, work made for hire assigning all pre-existing tools and perpetual rights.';
+      runDiff();
+    });
+    document.getElementById('d-file').addEventListener('change', async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (file) await processContractFile(file);
+      ev.target.value = '';
+    });
+
+    // 9. Morning Queue (Active / Waiting / Done + Pre-Call Filter)
+    let activeBucket = 'active';
+    function loadPromises() {
+      try { return JSON.parse(localStorage.getItem('threadlock_promises_v2') || '[]'); }
+      catch { return []; }
+    }
+    function savePromises(list) { localStorage.setItem('threadlock_promises_v2', JSON.stringify(list)); }
+    function renderBrief() {
+      const list = loadPromises();
+      const q = (document.getElementById('precall-filter').value || '').trim().toLowerCase();
+      const counts = { active: 0, waiting: 0, done: 0 };
+      list.forEach(item => { counts[item.status] = (counts[item.status] || 0) + 1; });
+      document.getElementById('cnt-active').textContent = counts.active;
+      document.getElementById('cnt-waiting').textContent = counts.waiting;
+      document.getElementById('cnt-done').textContent = counts.done;
+
+      document.querySelectorAll('#bucket-tabs button').forEach(btn => {
+        btn.className = btn.dataset.bucket === activeBucket ? 'btn' : 'btn-soft';
+      });
+
+      const filtered = list.filter(item => {
+        const matchBucket = q ? true : item.status === activeBucket;
+        const matchQ = !q || (item.client || '').toLowerCase().includes(q) || (item.text || '').toLowerCase().includes(q);
+        return matchBucket && matchQ;
+      });
+
+      // Render clickable Client Memory Pills for instant pre-call filtering
+      const clients = [...new Set(list.map(x => (x.client || '').trim()).filter(Boolean))].slice(0, 6);
+      const pillsEl = document.getElementById('client-pills');
+      if (pillsEl) {
+        pillsEl.innerHTML = clients.length
+          ? `<span class="muted" style="align-self:center;margin-right:2px;">Pre-call:</span>`
+            + clients.map(c => `<button class="chip" data-cfilter="${esc(c)}" style="padding:3px 9px;font-size:10.5px;">${esc(c)}</button>`).join('')
+            + (q ? `<button class="btn-soft" id="btn-clear-cf" style="padding:2px 8px;font-size:10px;">Clear</button>` : '')
+          : '';
+        pillsEl.querySelectorAll('[data-cfilter]').forEach(b => b.addEventListener('click', () => {
+          document.getElementById('precall-filter').value = b.dataset.cfilter;
+          renderBrief();
+        }));
+        const clr = document.getElementById('btn-clear-cf');
+        if (clr) clr.addEventListener('click', () => { document.getElementById('precall-filter').value = ''; renderBrief(); });
+      }
+
+      const box = document.getElementById('brief-list');
+      if (!filtered.length) {
+        box.innerHTML = `<div class="card muted">${q ? 'No promises matching "' + esc(q) + '".' : 'Nothing in ' + esc(activeBucket) + ' yet — add a client commitment above.'}</div>`;
+        return;
+      }
+      const nextLabel = s => s === 'active' ? '→ Waiting' : (s === 'waiting' ? '✓ Done' : '↺ Reopen');
+      const nextState = s => s === 'active' ? 'waiting' : (s === 'waiting' ? 'done' : 'active');
+      box.innerHTML = filtered.map(item => `
+        <div class="card" style="padding:11px 13px;">
+          <div class="row" style="margin-top:0;align-items:flex-start;">
+            <div style="flex:1;">
+              ${item.client ? `<span class="tag tag-amber" style="margin-bottom:4px;">${esc(item.client)}</span>` : ''}
+              <div class="out">${esc(item.text)}</div>
+            </div>
+            <div style="display:flex;gap:5px;">
+              <button class="btn-soft" data-adv="${esc(item.id)}" data-next="${nextState(item.status)}" style="padding:3px 9px;font-size:10.5px;">${nextLabel(item.status)}</button>
+              <button class="btn-soft" data-del="${esc(item.id)}" style="padding:3px 7px;font-size:10.5px;">✕</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-adv]').forEach(btn => btn.addEventListener('click', () => {
+        const all = loadPromises();
+        const f = all.find(x => x.id === btn.dataset.adv);
+        if (f) f.status = btn.dataset.next;
+        savePromises(all);
+        renderBrief();
+      }));
+      box.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', () => {
+        savePromises(loadPromises().filter(x => x.id !== btn.dataset.del));
+        renderBrief();
+      }));
+    }
+    document.querySelectorAll('#bucket-tabs button').forEach(btn => btn.addEventListener('click', () => {
+      activeBucket = btn.dataset.bucket;
+      renderBrief();
+    }));
+    document.getElementById('precall-filter').addEventListener('input', renderBrief);
+    document.getElementById('btn-add-note').addEventListener('click', () => {
+      const txt = document.getElementById('note-in').value.trim();
+      const client = document.getElementById('note-client').value.trim();
+      if (!txt) return;
+      const all = loadPromises();
+      all.unshift({ id: String(Date.now()), client, text: txt, status: 'active' });
+      savePromises(all);
+      document.getElementById('note-in').value = '';
+      activeBucket = 'active';
+      renderBrief();
+    });
+    renderBrief();
+
+    // 10. Net Payout Math + OAuth Connect + Cloud Status
+    function calcPayout() {
+      const val = Number(document.getElementById('amt-in').value);
+      const c = document.getElementById('curr-in').value;
+      const el = document.getElementById('payout-out');
+      if (!val || val <= 0) { el.textContent = 'Enter an amount to see exact take-home & tax split.'; return; }
+      if (c === 'INR') {
+        const gst = Math.round(val * 0.18), tds = val > 30000 ? Math.round(val * 0.10) : 0;
+        el.innerHTML = `Invoice: <strong>₹${(val + gst).toLocaleString('en-IN')}</strong> (incl. 18% GST ₹${gst.toLocaleString('en-IN')})<br/>Net take-home: <strong style="color:#355E4B;">₹${(val - tds).toLocaleString('en-IN')}</strong>${tds ? ` (after ₹${tds.toLocaleString('en-IN')} TDS)` : ''}`;
+      } else {
+        const sym = c === 'EUR' ? '€' : '$';
+        const fee = Math.round(val * 0.029 * 100) / 100;
+        el.innerHTML = `Gross: <strong>${sym}${val.toLocaleString()}</strong> · Est. card fee (2.9%): ${sym}${fee.toLocaleString()}<br/>Net take-home: <strong style="color:#355E4B;">${sym}${(val - fee).toLocaleString()}</strong>`;
+      }
+    }
+    document.getElementById('amt-in').addEventListener('input', calcPayout);
+    document.getElementById('curr-in').addEventListener('change', calcPayout);
+
+    async function openExternalUrl(url) {
+      try {
+        if (window.__TAURI__ && window.__TAURI__.opener && window.__TAURI__.opener.openUrl) {
+          await window.__TAURI__.opener.openUrl(url);
+          return;
+        }
+      } catch {}
+      window.open(url, '_blank', 'noopener');
+    }
+
+    async function checkCloud() {
+      const st = document.getElementById('cloud-status');
+      const oBox = document.getElementById('oauth-list');
+      st.textContent = 'Checking connection...';
+      try {
+        const [hRes, aRes] = await Promise.all([
+          fetch(API_BASE + '/health'),
+          fetch(API_BASE + '/auth/status')
+        ]);
+        const h = await hRes.json();
+        const a = aRes.ok ? await aRes.json() : { providers: {} };
+        st.innerHTML = `<span class="tag tag-green">Connected</span> DB: <strong>${esc(h.cloud_persistence || 'sqlite_local')}</strong> · AI: <strong>${h.live_llm_enabled ? 'Live' : 'Guard'}</strong>`;
+        const p = a.providers || {};
+        const items = [
+          { key: 'google', name: 'Gmail & Calendar', info: p.google || {} },
+          { key: 'slack', name: 'Slack', info: p.slack || {} }
+        ];
+        oBox.innerHTML = items.map(it => {
+          const badge = it.info.connected
+            ? '<span class="tag tag-green">Connected</span>'
+            : (it.info.configured_on_server ? '<span class="tag tag-amber">Ready</span>' : '<span class="tag">Add Keys</span>');
+          return `<div class="row" style="margin-top:0;padding:8px 10px;border:1px solid rgba(29,29,31,0.08);border-radius:10px;background:#FAF9F6;">
+            <div><div style="font-size:12px;font-weight:600;">${esc(it.name)}</div><div style="margin-top:3px;">${badge}</div></div>
+            <button class="btn" data-oauth="${esc(it.key)}" style="padding:4px 11px;font-size:11px;">Connect</button>
+          </div>`;
+        }).join('');
+        oBox.querySelectorAll('[data-oauth]').forEach(btn => btn.addEventListener('click', () => {
+          openExternalUrl(API_BASE + '/auth/' + btn.dataset.oauth + '/start?redirect=1');
+        }));
+      } catch {
+        st.innerHTML = `<span class="tag tag-amber">Offline Mode</span> Local Diff, Payout &amp; Queue still work.`;
+      }
+    }
+    document.getElementById('btn-check-cloud').addEventListener('click', checkCloud);
+    // Ctrl+G Ghost Mode (instant 52% glass + compact bar)
+    window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        const cur = Number(slider.value);
+        applyOpacity(cur > 60 ? 52 : 94);
+        document.getElementById('btn-compact').click();
+      }
+    });
+  </script>
+</body>
+</html>
